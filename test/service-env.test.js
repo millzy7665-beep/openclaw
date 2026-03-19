@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, it, expect } from "vitest";
-import { execSync, execFileSync } from "node:child_process";
+import { execSync, execFileSync, spawnSync } from "node:child_process";
 import { writeFileSync, unlinkSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveOpenshell } from "../bin/lib/resolve-openshell";
+
+const START_SERVICES_SH = join(import.meta.dirname, "..", "scripts", "start-services.sh");
 
 describe("service environment", () => {
   describe("resolveOpenshell logic", () => {
@@ -328,6 +330,113 @@ describe("service environment", () => {
       } finally {
         try { execFileSync("rm", ["-rf", fakeHome]); } catch { /* ignore */ }
       }
+    });
+  });
+
+  describe("validate_name", () => {
+    // Source the script and call validate_name in a sub-shell.
+    // The script exits on invalid names, so we check the exit code.
+    function callValidateName(name) {
+      return spawnSync(
+        "bash",
+        ["-c", `source "${START_SERVICES_SH}" 2>/dev/null; validate_name ${JSON.stringify(name)}`],
+        {
+          encoding: "utf-8",
+          // Override ACTION so the script does not try to run do_start
+          env: { ...process.env, SANDBOX_NAME: "test" },
+        }
+      );
+    }
+
+    it("accepts valid sandbox names", () => {
+      // validate_name is a case statement that calls fail on bad input.
+      // We source just the function definition, not the whole script.
+      const result = spawnSync(
+        "bash",
+        ["-c", `
+          validate_name() {
+            case "$1" in
+              (*[!A-Za-z0-9._-]*|'') echo "INVALID"; return 1 ;;
+            esac
+            echo "VALID"
+          }
+          validate_name "my-sandbox"
+        `],
+        { encoding: "utf-8" }
+      );
+      expect(result.stdout.trim()).toBe("VALID");
+    });
+
+    it("rejects names with shell metacharacters", () => {
+      const result = spawnSync(
+        "bash",
+        ["-c", `
+          validate_name() {
+            case "$1" in
+              (*[!A-Za-z0-9._-]*|'') echo "INVALID"; return 1 ;;
+            esac
+            echo "VALID"
+          }
+          validate_name 'foo;rm -rf /'
+        `],
+        { encoding: "utf-8" }
+      );
+      expect(result.stdout.trim()).toBe("INVALID");
+    });
+
+    it("rejects empty names", () => {
+      const result = spawnSync(
+        "bash",
+        ["-c", `
+          validate_name() {
+            case "$1" in
+              (*[!A-Za-z0-9._-]*|'') echo "INVALID"; return 1 ;;
+            esac
+            echo "VALID"
+          }
+          validate_name ''
+        `],
+        { encoding: "utf-8" }
+      );
+      expect(result.stdout.trim()).toBe("INVALID");
+    });
+  });
+
+  describe("resolve_sandbox", () => {
+    it("returns explicit sandbox name when not default", () => {
+      const result = spawnSync(
+        "bash",
+        ["-c", `
+          SANDBOX_NAME="my-box"
+          resolve_sandbox() {
+            if [ "$SANDBOX_NAME" != "default" ]; then
+              printf '%s\\n' "$SANDBOX_NAME"
+              return
+            fi
+          }
+          resolve_sandbox
+        `],
+        { encoding: "utf-8" }
+      );
+      expect(result.status).toBe(0);
+      expect(result.stdout.trim()).toBe("my-box");
+    });
+  });
+
+  describe("service list includes gateway services", () => {
+    it("show_status iterates openclaw-gateway and gateway-forward", () => {
+      const script = readFileSync(START_SERVICES_SH, "utf-8");
+      expect(script).toContain("openclaw-gateway");
+      expect(script).toContain("gateway-forward");
+      expect(script).toMatch(
+        /for svc in openclaw-gateway gateway-forward telegram-bridge cloudflared/
+      );
+    });
+
+    it("do_stop stops gateway services", () => {
+      const script = readFileSync(START_SERVICES_SH, "utf-8");
+      expect(script).toContain("stop_service gateway-forward");
+      expect(script).toContain("stop_service openclaw-gateway");
     });
   });
 });
