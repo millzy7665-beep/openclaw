@@ -2353,6 +2353,8 @@ async function onboard(opts = {}) {
 
 module.exports = {
   buildSandboxConfigSyncScript,
+  buildControlUiUrls,
+  fetchGatewayAuthTokenFromSandbox,
   getFutureShellPathHint,
   createSandbox,
   getSandboxInferenceConfig,
