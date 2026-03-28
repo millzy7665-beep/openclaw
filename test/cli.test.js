@@ -492,6 +492,49 @@ describe("CLI dispatch", () => {
     expect(r.out.includes("Upgrade OpenShell by rerunning `nemoclaw onboard`")).toBeTruthy();
   });
 
+  it("deploy uses brev --type and --gpu-name instead of legacy --gpu", () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "nemoclaw-cli-deploy-brev-"));
+    const localBin = path.join(home, "bin");
+    const markerFile = path.join(home, "brev-args");
+    fs.mkdirSync(localBin, { recursive: true });
+
+    fs.writeFileSync(
+      path.join(localBin, "brev"),
+      [
+        "#!/usr/bin/env bash",
+        `marker_file=${JSON.stringify(markerFile)}`,
+        "printf '%s\\n' \"$*\" >> \"$marker_file\"",
+        "if [ \"$1\" = \"ls\" ]; then",
+        "  exit 0",
+        "fi",
+        "exit 0",
+      ].join("\n"),
+      { mode: 0o755 }
+    );
+    fs.writeFileSync(
+      path.join(localBin, "ssh"),
+      [
+        "#!/usr/bin/env bash",
+        "exit 0",
+      ].join("\n"),
+      { mode: 0o755 }
+    );
+    fs.writeFileSync(path.join(localBin, "rsync"), "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
+    fs.writeFileSync(path.join(localBin, "scp"), "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
+
+    const r = runWithEnv("deploy pr-998-test", {
+      HOME: home,
+      PATH: `${localBin}:${process.env.PATH || ""}`,
+      NVIDIA_API_KEY: "nvapi-test",
+      NEMOCLAW_GPU: "a2-highgpu-1g:nvidia-tesla-a100:1",
+    }, 25000);
+
+    expect(r.code).toBe(0);
+    const calls = fs.readFileSync(markerFile, "utf8").trim().split("\n");
+    expect(calls).toContain("create pr-998-test --type a2-highgpu-1g --gpu-name A100");
+    expect(calls.some((call) => call.includes("--gpu "))).toBe(false);
+  }, 25000);
+
   it("connect does not pre-start a duplicate port forward", () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "nemoclaw-cli-connect-forward-"));
     const localBin = path.join(home, "bin");

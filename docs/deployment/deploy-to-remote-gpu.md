@@ -90,12 +90,14 @@ $ openclaw agent --agent main --local -m "Hello from the remote sandbox" --sessi
 
 ## GPU Configuration
 
-The deploy script uses the `NEMOCLAW_GPU` environment variable to select the GPU type.
+The deploy script uses the `NEMOCLAW_GPU` environment variable to select the Brev instance type and GPU name.
 The default value is `a2-highgpu-1g:nvidia-tesla-a100:1`.
-Set this variable before running `nemoclaw deploy` to use a different GPU configuration:
+For direct overrides, you can also set `NEMOCLAW_BREV_TYPE` and `NEMOCLAW_BREV_GPU_NAME` before running `nemoclaw deploy`:
 
 ```console
-$ export NEMOCLAW_GPU="a2-highgpu-1g:nvidia-tesla-a100:2"
+$ export NEMOCLAW_GPU="a2-highgpu-1g:nvidia-tesla-a100:1"
+$ export NEMOCLAW_BREV_TYPE="a2-highgpu-1g"
+$ export NEMOCLAW_BREV_GPU_NAME="A100"
 $ nemoclaw deploy <instance-name>
 ```
 
