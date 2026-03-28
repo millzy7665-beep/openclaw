@@ -917,6 +917,15 @@ async function sandboxConnect(sandboxName) {
   exitWithSpawnResult(result);
 }
 
+function buildSandboxLogsArgs(sandboxName, follow) {
+  const args = ["sandbox", "connect", sandboxName, "--", "tail", "-n", "200"];
+  if (follow) {
+    args.push("-f");
+  }
+  args.push("/tmp/gateway.log");
+  return args;
+}
+
 // eslint-disable-next-line complexity
 async function sandboxStatus(sandboxName) {
   const sb = registry.getSandbox(sandboxName);
@@ -1011,46 +1020,7 @@ async function sandboxStatus(sandboxName) {
 }
 
 function sandboxLogs(sandboxName, follow) {
-  const installedVersion = getInstalledOpenshellVersion();
-  if (installedVersion && !versionGte(installedVersion, MIN_LOGS_OPENSHELL_VERSION)) {
-    printOldLogsCompatibilityGuidance(installedVersion);
-    process.exit(1);
-  }
-
-  const args = ["logs", sandboxName];
-  if (follow) args.push("--tail");
-  const result = spawnSync(getOpenshellBinary(), args, {
-    cwd: ROOT,
-    env: process.env,
-    encoding: "utf-8",
-    stdio: follow ? ["ignore", "inherit", "pipe"] : ["ignore", "pipe", "pipe"],
-  });
-  const stdout = String(result.stdout || "");
-  const stderr = String(result.stderr || "");
-  const combined = `${stdout}${stderr}`;
-  if (!follow && stdout) {
-    process.stdout.write(stdout);
-  }
-  if (result.status === 0) {
-    return;
-  }
-  if (stderr) {
-    process.stderr.write(stderr);
-  }
-  if (
-    /unrecognized subcommand 'logs'|unexpected argument '--tail'|unexpected argument '--follow'/i.test(
-      combined,
-    ) ||
-    (installedVersion && !versionGte(installedVersion, MIN_LOGS_OPENSHELL_VERSION))
-  ) {
-    printOldLogsCompatibilityGuidance(installedVersion);
-    process.exit(1);
-  }
-  if (result.status === null || result.signal) {
-    exitWithSpawnResult(result);
-  }
-  console.error(`  Command failed (exit ${result.status}): openshell ${args.join(" ")}`);
-  exitWithSpawnResult(result);
+  runOpenshell(buildSandboxLogsArgs(sandboxName, follow));
 }
 
 async function sandboxPolicyAdd(sandboxName) {
