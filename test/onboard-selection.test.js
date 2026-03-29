@@ -1305,7 +1305,7 @@ const { setupNim } = require(${onboardPath});
   });
 
   it("offers install-ollama option on Linux when Ollama is not installed", () => {
-    const repoRoot = path.join(__dirname, "..");
+    const repoRoot = path.join(import.meta.dirname, "..");
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nemoclaw-onboard-install-ollama-"));
     const scriptPath = path.join(tmpDir, "install-ollama-check.js");
     const onboardPath = JSON.stringify(path.join(repoRoot, "bin", "lib", "onboard.js"));
@@ -1313,7 +1313,7 @@ const { setupNim } = require(${onboardPath});
     const runnerPath = JSON.stringify(path.join(repoRoot, "bin", "lib", "runner.js"));
     const registryPath = JSON.stringify(path.join(repoRoot, "bin", "lib", "registry.js"));
     // Simulate: no Ollama installed, no Ollama running, no vLLM — only cloud + install-ollama should appear.
-    // User picks install-ollama (option 2). The install command is mocked to succeed.
+    // User picks install-ollama (option 7). The install command is mocked to succeed.
     const script = String.raw`
 const credentials = require(${credentialsPath});
 const runner = require(${runnerPath});
@@ -1327,8 +1327,8 @@ const runCommands = [];
 credentials.prompt = async (message) => {
   promptCalls += 1;
   messages.push(message);
-  // Select option 2 (install-ollama) on first prompt, default on model prompt
-  if (promptCalls === 1) return "2";
+  // Select option 7 (install-ollama) on first prompt, default on model prompt
+  if (promptCalls === 1) return "7";
   return "";
 };
 credentials.ensureApiKey = async () => {};
