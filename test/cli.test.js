@@ -32,6 +32,14 @@ function runWithEnv(args, env = {}, timeout = 10000) {
   }
 }
 
+function readCommandTokens(markerFile) {
+  return fs
+    .readFileSync(markerFile, "utf8")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
 describe("CLI dispatch", () => {
   it("help exits 0 and shows sections", () => {
     const r = run("help");
@@ -198,6 +206,7 @@ describe("CLI dispatch", () => {
     expect(r.code).toBe(0);
     expect(fs.readFileSync(markerFile, "utf8")).toContain("logs alpha --tail");
     expect(fs.readFileSync(markerFile, "utf8")).not.toContain("--follow");
+    expect(readCommandTokens(markerFile)).toEqual(["logs", "alpha", "--tail"]);
   });
 
   it("destroys the gateway runtime when the last sandbox is removed", () => {
@@ -531,8 +540,83 @@ describe("CLI dispatch", () => {
 
     expect(r.code).toBe(0);
     const calls = fs.readFileSync(markerFile, "utf8").trim().split("\n");
+    expect(calls).toContain("ls");
     expect(calls).toContain("create pr-998-test --type a2-highgpu-1g --gpu-name A100");
-    expect(calls.some((call) => call.includes("--gpu "))).toBe(false);
+    expect(readCommandTokens(markerFile).includes("--gpu")).toBe(false);
+  }, 25000);
+
+  it("deploy uses direct brev overrides when provided", () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "nemoclaw-cli-deploy-brev-direct-"));
+    const localBin = path.join(home, "bin");
+    const markerFile = path.join(home, "brev-args");
+    fs.mkdirSync(localBin, { recursive: true });
+
+    fs.writeFileSync(
+      path.join(localBin, "brev"),
+      [
+        "#!/usr/bin/env bash",
+        `marker_file=${JSON.stringify(markerFile)}`,
+        "printf '%s\\n' \"$*\" >> \"$marker_file\"",
+        "if [ \"$1\" = \"ls\" ]; then",
+        "  exit 0",
+        "fi",
+        "exit 0",
+      ].join("\n"),
+      { mode: 0o755 }
+    );
+    fs.writeFileSync(path.join(localBin, "ssh"), "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
+    fs.writeFileSync(path.join(localBin, "rsync"), "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
+    fs.writeFileSync(path.join(localBin, "scp"), "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
+
+    const r = runWithEnv("deploy pr-998-direct", {
+      HOME: home,
+      PATH: `${localBin}:${process.env.PATH || ""}`,
+      NVIDIA_API_KEY: "nvapi-test",
+      NEMOCLAW_BREV_TYPE: "a3-ultragpu-8g",
+      NEMOCLAW_BREV_GPU_NAME: "H100",
+    }, 25000);
+
+    expect(r.code).toBe(0);
+    const calls = fs.readFileSync(markerFile, "utf8").trim().split("\n");
+    expect(calls).toContain("ls");
+    expect(calls).toContain("create pr-998-direct --type a3-ultragpu-8g --gpu-name H100");
+    expect(readCommandTokens(markerFile).includes("--gpu")).toBe(false);
+  }, 25000);
+
+  it("deploy falls back to defaults when no brev env vars are set", () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "nemoclaw-cli-deploy-brev-defaults-"));
+    const localBin = path.join(home, "bin");
+    const markerFile = path.join(home, "brev-args");
+    fs.mkdirSync(localBin, { recursive: true });
+
+    fs.writeFileSync(
+      path.join(localBin, "brev"),
+      [
+        "#!/usr/bin/env bash",
+        `marker_file=${JSON.stringify(markerFile)}`,
+        "printf '%s\\n' \"$*\" >> \"$marker_file\"",
+        "if [ \"$1\" = \"ls\" ]; then",
+        "  exit 0",
+        "fi",
+        "exit 0",
+      ].join("\n"),
+      { mode: 0o755 }
+    );
+    fs.writeFileSync(path.join(localBin, "ssh"), "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
+    fs.writeFileSync(path.join(localBin, "rsync"), "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
+    fs.writeFileSync(path.join(localBin, "scp"), "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
+
+    const r = runWithEnv("deploy pr-998-default", {
+      HOME: home,
+      PATH: `${localBin}:${process.env.PATH || ""}`,
+      NVIDIA_API_KEY: "nvapi-test",
+    }, 25000);
+
+    expect(r.code).toBe(0);
+    const calls = fs.readFileSync(markerFile, "utf8").trim().split("\n");
+    expect(calls).toContain("ls");
+    expect(calls).toContain("create pr-998-default --type a2-highgpu-1g --gpu-name A100");
+    expect(readCommandTokens(markerFile).includes("--gpu")).toBe(false);
   }, 25000);
 
   it("connect does not pre-start a duplicate port forward", () => {
