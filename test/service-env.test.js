@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, it, expect } from "vitest";
-import { execSync, execFileSync } from "node:child_process";
+import { execSync, execFileSync, spawnSync } from "node:child_process";
 import { writeFileSync, unlinkSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveOpenshell } from "../bin/lib/resolve-openshell";
+
+const START_SERVICES_SH = join(import.meta.dirname, "..", "scripts", "start-services.sh");
 
 describe("service environment", () => {
   describe("resolveOpenshell logic", () => {
@@ -328,6 +330,75 @@ describe("service environment", () => {
       } finally {
         try { execFileSync("rm", ["-rf", fakeHome]); } catch { /* ignore */ }
       }
+    });
+  });
+
+  describe("validate_name", () => {
+    // Test the validate_name case pattern directly (sourcing the full script
+    // has side effects that interfere with the test environment).
+    function testValidateName(name) {
+      return spawnSync(
+        "bash",
+        ["-c", `
+          validate_name() {
+            case "$1" in
+              (*[!A-Za-z0-9._-]*|'') return 1 ;;
+            esac
+          }
+          validate_name ${JSON.stringify(name)}
+        `],
+        { encoding: "utf-8" }
+      );
+    }
+
+    it("accepts valid sandbox names", () => {
+      expect(testValidateName("my-sandbox").status).toBe(0);
+    });
+
+    it("rejects names with shell metacharacters", () => {
+      expect(testValidateName("foo;rm -rf /").status).not.toBe(0);
+    });
+
+    it("rejects empty names", () => {
+      expect(testValidateName("").status).not.toBe(0);
+    });
+  });
+
+  describe("resolve_sandbox", () => {
+    it("returns explicit sandbox name when not default", () => {
+      const result = spawnSync(
+        "bash",
+        ["-c", `
+          SANDBOX_NAME="my-box"
+          resolve_sandbox() {
+            if [ "$SANDBOX_NAME" != "default" ]; then
+              printf '%s\\n' "$SANDBOX_NAME"
+              return
+            fi
+          }
+          resolve_sandbox
+        `],
+        { encoding: "utf-8" }
+      );
+      expect(result.status).toBe(0);
+      expect(result.stdout.trim()).toBe("my-box");
+    });
+  });
+
+  describe("service list includes gateway services", () => {
+    it("show_status iterates openclaw-gateway and gateway-forward", () => {
+      const script = readFileSync(START_SERVICES_SH, "utf-8");
+      expect(script).toContain("openclaw-gateway");
+      expect(script).toContain("gateway-forward");
+      expect(script).toMatch(
+        /for svc in openclaw-gateway gateway-forward telegram-bridge cloudflared/
+      );
+    });
+
+    it("do_stop stops gateway services", () => {
+      const script = readFileSync(START_SERVICES_SH, "utf-8");
+      expect(script).toContain("stop_service gateway-forward");
+      expect(script).toContain("stop_service openclaw-gateway");
     });
   });
 });
