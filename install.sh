@@ -280,6 +280,17 @@ spin() {
   return $status
 }
 
+UNAME_S="$(uname -s)"
+case "$UNAME_S" in
+  Linux|Darwin) ;;
+  MINGW*|MSYS*|CYGWIN*)
+    error "Windows host shells are not supported. Run NemoClaw from WSL2 Ubuntu instead."
+    ;;
+  *)
+    error "Unsupported host OS: $UNAME_S"
+    ;;
+esac
+
 command_exists() { command -v "$1" &>/dev/null; }
 
 MIN_NODE_VERSION="22.16.0"

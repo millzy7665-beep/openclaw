@@ -8,6 +8,8 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { ROOT, SHELL_SCRIPTS, run, runCapture, ensureSupportedHost } = require("./runner");
+const { ROOT, SCRIPTS, run, runCapture } = require("./runner");
 const { spawn, spawnSync } = require("child_process");
 const pRetry = require("p-retry");
 const { ROOT, SCRIPTS, run, runCapture, shellQuote } = require("./runner");
@@ -1710,6 +1712,9 @@ function getFutureShellPathHint(binDir, pathValue = process.env.PATH || "") {
 }
 
 function installOpenshell() {
+  console.log("  Installing openshell CLI...");
+  run(`bash "${SHELL_SCRIPTS}/install.sh"`, { ignoreError: true });
+  run(`bash "${path.join(SCRIPTS, "install-openshell.sh")}"`, { ignoreError: true });
   const result = spawnSync("bash", [path.join(SCRIPTS, "install-openshell.sh")], {
     cwd: ROOT,
     env: process.env,
@@ -1818,6 +1823,7 @@ function getNonInteractiveModel(providerKey) {
 
 // eslint-disable-next-line complexity
 async function preflight() {
+  ensureSupportedHost();
   step(1, 7, "Preflight checks");
 
   // Docker
@@ -2046,6 +2052,9 @@ async function startGatewayWithOptions(_gpu, { exitOnFailure = true } = {}) {
   // CoreDNS fix — k3s-inside-Docker has broken DNS forwarding on all platforms.
   const runtime = getContainerRuntime();
   if (shouldPatchCoredns(runtime)) {
+    console.log("  Patching CoreDNS for Colima...");
+    run(`bash "${SHELL_SCRIPTS}/fix-coredns.sh" 2>&1 || true`, { ignoreError: true });
+    run(`bash "${path.join(SCRIPTS, "fix-coredns.sh")}" nemoclaw 2>&1 || true`, { ignoreError: true });
     console.log("  Patching CoreDNS DNS forwarding...");
     run(`bash "${path.join(SCRIPTS, "fix-coredns.sh")}" ${GATEWAY_NAME} 2>&1 || true`, { ignoreError: true });
   }
