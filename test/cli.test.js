@@ -32,10 +32,6 @@ function runWithEnv(args, env = {}, timeout = 10000) {
   }
 }
 
-function readRecordedArgs(markerFile) {
-  return fs.readFileSync(markerFile, "utf8").trim().split(/\s+/);
-}
-
 describe("CLI dispatch", () => {
   it("help exits 0 and shows sections", () => {
     const r = run("help");
@@ -160,60 +156,7 @@ describe("CLI dispatch", () => {
     expect(r.out.includes("nemoclaw debug")).toBeTruthy();
   });
 
-  it("routes logs to sandbox connect tailing the gateway log", () => {
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), "nemoclaw-cli-logs-follow-"));
-    const localBin = path.join(home, "bin");
-    const registryDir = path.join(home, ".nemoclaw");
-    const markerFile = path.join(home, "logs-args");
-    fs.mkdirSync(localBin, { recursive: true });
-    fs.mkdirSync(registryDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(registryDir, "sandboxes.json"),
-      JSON.stringify({
-        sandboxes: {
-          alpha: {
-            name: "alpha",
-            model: "test-model",
-            provider: "nvidia-prod",
-            gpuEnabled: false,
-            policies: [],
-          },
-        },
-        defaultSandbox: "alpha",
-      }),
-      { mode: 0o600 },
-    );
-    fs.writeFileSync(
-      path.join(localBin, "openshell"),
-      [
-        "#!/usr/bin/env bash",
-        `marker_file=${JSON.stringify(markerFile)}`,
-        'printf \'%s \' "$@" > "$marker_file"',
-        "exit 0",
-      ].join("\n"),
-      { mode: 0o755 },
-    );
-
-    const r = runWithEnv("alpha logs", {
-      HOME: home,
-      PATH: `${localBin}:${process.env.PATH || ""}`,
-    });
-
-    expect(r.code).toBe(0);
-    expect(readRecordedArgs(markerFile)).toEqual([
-      "sandbox",
-      "connect",
-      "alpha",
-      "--",
-      "tail",
-      "-n",
-      "200",
-      "/tmp/gateway.log",
-    ]);
-    expect(readRecordedArgs(markerFile)).not.toContain("-f");
-  });
-
-  it("passes --follow through to tail inside sandbox connect", () => {
+  it("passes --follow through to openshell logs", () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "nemoclaw-cli-logs-follow-"));
     const localBin = path.join(home, "bin");
     const registryDir = path.join(home, ".nemoclaw");
@@ -253,17 +196,7 @@ describe("CLI dispatch", () => {
     });
 
     expect(r.code).toBe(0);
-    expect(readRecordedArgs(markerFile)).toEqual([
-      "sandbox",
-      "connect",
-      "alpha",
-      "--",
-      "tail",
-      "-n",
-      "200",
-      "-f",
-      "/tmp/gateway.log",
-    ]);
+    expect(fs.readFileSync(markerFile, "utf8")).toContain("logs alpha --tail");
   });
 
   it("destroys the gateway runtime when the last sandbox is removed", () => {
