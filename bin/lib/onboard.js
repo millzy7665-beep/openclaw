@@ -2327,8 +2327,20 @@ async function createSandbox(
     registry.removeSandbox(sandboxName);
   }
 
-  // Stage build context
+  // Stage build context.
+  // The build context contains source code, scripts, and potentially API keys
+  // in env args, so it must not persist in /tmp after a failed sandbox create.
+  // run() calls process.exit() on failure (bypassing normal control flow), so
+  // we register a process 'exit' handler to guarantee cleanup in all cases.
   const buildCtx = fs.mkdtempSync(path.join(os.tmpdir(), "nemoclaw-build-"));
+  const cleanupBuildCtx = () => {
+    try {
+      fs.rmSync(buildCtx, { recursive: true, force: true });
+    } catch {
+      /* best-effort */
+    }
+  };
+  process.on("exit", cleanupBuildCtx);
   const stagedDockerfile = path.join(buildCtx, "Dockerfile");
   fs.copyFileSync(path.join(ROOT, "Dockerfile"), stagedDockerfile);
   copyBuildContextDir(path.join(ROOT, "nemoclaw"), path.join(buildCtx, "nemoclaw"));
@@ -2397,8 +2409,11 @@ async function createSandbox(
     },
   });
 
-  // Clean up build context regardless of outcome
-  run(`rm -rf "${buildCtx}"`, { ignoreError: true });
+  // Clean up build context regardless of outcome.
+  // Use fs.rmSync instead of run() to avoid spawning a shell process.
+  // The process 'exit' handler above is a safety net for early exits.
+  cleanupBuildCtx();
+  process.removeListener("exit", cleanupBuildCtx);
 
   if (createResult.status !== 0) {
     console.error("");
