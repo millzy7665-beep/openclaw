@@ -55,6 +55,7 @@ const GLOBAL_COMMANDS = new Set([
   "deploy",
   "setup",
   "setup-spark",
+  "setup-jetson",
   "start",
   "stop",
   "status",
@@ -651,6 +652,11 @@ async function setupSpark() {
   run(`sudo bash "${SCRIPTS}/setup-spark.sh"`);
 }
 
+async function setupJetson() {
+  // setup-jetson.sh configures Docker runtime + iptables-legacy for Jetson.
+  run(`sudo bash "${SCRIPTS}/setup-jetson.sh"`);
+}
+
 // eslint-disable-next-line complexity
 async function deploy(instanceName) {
   if (!instanceName) {
@@ -1191,6 +1197,7 @@ function help() {
     ${B}nemoclaw onboard${R}                 Configure inference endpoint and credentials
                                     ${D}(non-interactive: ${NOTICE_ACCEPT_FLAG} or ${NOTICE_ACCEPT_ENV}=1)${R}
     nemoclaw setup-spark             Set up on DGX Spark ${D}(fixes cgroup v2 + Docker)${R}
+    nemoclaw setup-jetson            Set up on Jetson ${D}(Docker runtime + iptables-legacy)${R}
 
   ${G}Sandbox Management:${R}
     ${B}nemoclaw list${R}                    List all sandboxes
@@ -1252,6 +1259,9 @@ const [cmd, ...args] = process.argv.slice(2);
         break;
       case "setup-spark":
         await setupSpark();
+        break;
+      case "setup-jetson":
+        await setupJetson();
         break;
       case "deploy":
         await deploy(args[0]);
