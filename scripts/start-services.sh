@@ -188,7 +188,7 @@ do_start() {
   local min_inner=53
   local inner=$min_inner
   if [ -n "$tunnel_url" ]; then
-    local url_inner=$(( ${#tunnel_url} + 17 )) # "  Public URL:  " = 15 chars + 2 trailing spaces
+    local url_inner=$((${#tunnel_url} + 17)) # "  Public URL:  " = 15 chars + 2 trailing spaces
     [ "$url_inner" -gt "$inner" ] && inner=$url_inner
   fi
   local h_bar=""
@@ -196,18 +196,18 @@ do_start() {
 
   echo ""
   printf "  ┌%s┐\n" "$h_bar"
-  printf "  │  NemoClaw Services%-*s│\n" $(( inner - 19 )) ""
+  printf "  │  NemoClaw Services%-*s│\n" $((inner - 19)) ""
   printf "  │%-*s│\n" "$inner" ""
   if [ -n "$tunnel_url" ]; then
-    printf "  │  Public URL:  %-*s│\n" $(( inner - 15 )) "$tunnel_url"
+    printf "  │  Public URL:  %-*s│\n" $((inner - 15)) "$tunnel_url"
   fi
   if is_running telegram-bridge; then
-    printf "  │  Telegram:    bridge running%-*s│\n" $(( inner - 29 )) ""
+    printf "  │  Telegram:    bridge running%-*s│\n" $((inner - 29)) ""
   else
-    printf "  │  Telegram:    not started (no token)%-*s│\n" $(( inner - 37 )) ""
+    printf "  │  Telegram:    not started (no token)%-*s│\n" $((inner - 37)) ""
   fi
   printf "  │%-*s│\n" "$inner" ""
-  printf "  │  Run 'openshell term' to monitor egress approvals%-*s│\n" $(( inner - 50 )) ""
+  printf "  │  Run 'openshell term' to monitor egress approvals%-*s│\n" $((inner - 50)) ""
   printf "  └%s┘\n" "$h_bar"
   echo ""
 }
