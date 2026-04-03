@@ -191,8 +191,8 @@ do_start() {
     local url_inner=$(( ${#tunnel_url} + 17 )) # "  Public URL:  " = 15 chars + 2 trailing spaces
     [ "$url_inner" -gt "$inner" ] && inner=$url_inner
   fi
-  local h_bar
-  h_bar="$(printf '%*s' "$inner" '' | tr ' ' '─')"
+  local h_bar=""
+  for ((i = 0; i < inner; i++)); do h_bar+="─"; done
 
   echo ""
   printf "  ┌%s┐\n" "$h_bar"
