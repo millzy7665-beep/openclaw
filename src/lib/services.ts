@@ -353,9 +353,7 @@ export async function startAll(opts: ServiceOptions = {}): Promise<void> {
 
   // Expand box width if the URL is longer than the default inner width (53)
   const minInner = 53;
-  const inner = tunnelUrl
-    ? Math.max(minInner, urlPrefix.length + tunnelUrl.length + 2)
-    : minInner;
+  const inner = tunnelUrl ? Math.max(minInner, urlPrefix.length + tunnelUrl.length + 2) : minInner;
 
   const pad = (s: string) => s + " ".repeat(inner - s.length);
   const hBar = "─".repeat(inner);
