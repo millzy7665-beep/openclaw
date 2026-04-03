@@ -42,4 +42,7 @@ network_policies:
           - allow: { method: GET, path: "/**" }
           - allow: { method: POST, path: "/**" }
     binaries:
-      - { path: /usr/bin/docker }
+      - { path: /usr/local/bin/node* }
+      - { path: /usr/bin/node* }
+      - { path: /usr/local/bin/curl* }
+      - { path: /usr/bin/curl* }
