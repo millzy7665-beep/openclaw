@@ -365,6 +365,32 @@ function getInstalledOpenshellVersion(versionOutput = null) {
   return match[1];
 }
 
+function compareVersions(left = "0.0.0", right = "0.0.0") {
+  const lhs = String(left).split(".").map((part) => Number.parseInt(part, 10) || 0);
+  const rhs = String(right).split(".").map((part) => Number.parseInt(part, 10) || 0);
+  const length = Math.max(lhs.length, rhs.length);
+  for (let index = 0; index < length; index += 1) {
+    const a = lhs[index] || 0;
+    const b = rhs[index] || 0;
+    if (a > b) return 1;
+    if (a < b) return -1;
+  }
+  return 0;
+}
+
+function getMinimumOpenshellVersion(blueprintText = null) {
+  const rawBlueprint = blueprintText == null
+    ? fs.readFileSync(path.join(ROOT, "nemoclaw-blueprint", "blueprint.yaml"), "utf-8")
+    : String(blueprintText);
+  const match = rawBlueprint.match(/^\s*min_openshell_version:\s*"?(?<version>[0-9]+\.[0-9]+\.[0-9]+)"?\s*$/m);
+  return match?.groups?.version || null;
+}
+
+function shouldUpgradeOpenshell(installedVersion = null, minimumVersion = null) {
+  if (!installedVersion || !minimumVersion) return false;
+  return compareVersions(installedVersion, minimumVersion) < 0;
+}
+
 function getStableGatewayImageRef(versionOutput = null) {
   const version = getInstalledOpenshellVersion(versionOutput);
   if (!version) return null;
@@ -1361,10 +1387,14 @@ function getPortConflictServiceHints(platform = process.platform) {
   ];
 }
 
-function installOpenshell() {
+function installOpenshell(opts = {}) {
+  const env = { ...process.env };
+  if (opts.minimumVersion) {
+    env.NEMOCLAW_MIN_OPENSHELL_VERSION = opts.minimumVersion;
+  }
   const result = spawnSync("bash", [path.join(SCRIPTS, "install-openshell.sh")], {
     cwd: ROOT,
-    env: process.env,
+    env,
     stdio: ["ignore", "pipe", "pipe"],
     encoding: "utf-8",
     timeout: 300_000,
@@ -1522,11 +1552,26 @@ async function preflight() {
 
   // OpenShell CLI
   let openshellInstall = { localBin: null, futureShellPathHint: null };
-  if (!isOpenshellInstalled()) {
+  const openshellInstalled = isOpenshellInstalled();
+  const requiredOpenshellVersion = getMinimumOpenshellVersion();
+  const installedOpenshellVersion = openshellInstalled ? getInstalledOpenshellVersion() : null;
+  if (!openshellInstalled) {
     console.log("  openshell CLI not found. Installing...");
-    openshellInstall = installOpenshell();
+    openshellInstall = installOpenshell({ minimumVersion: requiredOpenshellVersion });
     if (!openshellInstall.installed) {
       console.error("  Failed to install openshell CLI.");
+      console.error("  Install manually: https://github.com/NVIDIA/OpenShell/releases");
+      process.exit(1);
+    }
+  } else if (shouldUpgradeOpenshell(installedOpenshellVersion, requiredOpenshellVersion)) {
+    console.log(
+      `  openshell CLI ${installedOpenshellVersion} is below required ${requiredOpenshellVersion}. Upgrading...`,
+    );
+    openshellInstall = installOpenshell({ minimumVersion: requiredOpenshellVersion });
+    if (!openshellInstall.installed) {
+      console.error(
+        `  Failed to upgrade openshell CLI to meet NemoClaw's minimum ${requiredOpenshellVersion}.`,
+      );
       console.error("  Install manually: https://github.com/NVIDIA/OpenShell/releases");
       process.exit(1);
     }
@@ -3944,6 +3989,7 @@ module.exports = {
   getNavigationChoice,
   getSandboxInferenceConfig,
   getInstalledOpenshellVersion,
+  getMinimumOpenshellVersion,
   getRequestedModelHint,
   getRequestedProviderHint,
   getStableGatewayImageRef,
@@ -3968,6 +4014,7 @@ module.exports = {
   repairRecordedSandbox,
   recoverGatewayRuntime,
   resolveDashboardForwardTarget,
+  shouldUpgradeOpenshell,
   startGatewayForRecovery,
   runCaptureOpenshell,
   setupInference,
