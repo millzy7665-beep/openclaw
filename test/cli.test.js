@@ -115,6 +115,87 @@ describe("CLI dispatch", () => {
     expect(r.out).toContain("NemoClaw Services");
   });
 
+  it("deploy uses the remote user's home directory instead of /home/ubuntu", () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "nemoclaw-cli-deploy-home-"));
+    const localBin = path.join(home, "bin");
+    const sshLog = path.join(home, "ssh.log");
+    const rsyncLog = path.join(home, "rsync.log");
+    const scpLog = path.join(home, "scp.log");
+    fs.mkdirSync(localBin, { recursive: true });
+
+    fs.writeFileSync(
+      path.join(localBin, "gh"),
+      [
+        "#!/usr/bin/env bash",
+        'if [ "$1" = "api" ] && [ "$2" = "repos/NVIDIA/OpenShell" ]; then',
+        "  echo false",
+        "  exit 0",
+        "fi",
+        "exit 0",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    fs.writeFileSync(
+      path.join(localBin, "brev"),
+      [
+        "#!/usr/bin/env bash",
+        'if [ "$1" = "ls" ]; then',
+        "  echo shade-box",
+        "  exit 0",
+        "fi",
+        "exit 0",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    fs.writeFileSync(
+      path.join(localBin, "ssh"),
+      [
+        "#!/usr/bin/env bash",
+        `log_file=${JSON.stringify(sshLog)}`,
+        'printf \'%s\\n\' "$*" >> "$log_file"',
+        'if [ "${@: -2:1}" = "echo" ] && [ "${@: -1}" = "ok" ]; then',
+        "  exit 0",
+        "fi",
+        "exit 0",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    fs.writeFileSync(
+      path.join(localBin, "rsync"),
+      [
+        "#!/usr/bin/env bash",
+        `log_file=${JSON.stringify(rsyncLog)}`,
+        'printf \'%s\\n\' "$*" >> "$log_file"',
+        "exit 0",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    fs.writeFileSync(
+      path.join(localBin, "scp"),
+      [
+        "#!/usr/bin/env bash",
+        `log_file=${JSON.stringify(scpLog)}`,
+        'printf \'%s\\n\' "$*" >> "$log_file"',
+        "exit 0",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+
+    const r = runWithEnv("deploy shade-box", {
+      HOME: home,
+      PATH: `${localBin}:${process.env.PATH || ""}`,
+      NVIDIA_API_KEY: "nvapi-test-key-1234567890",
+    });
+
+    expect(r.code).toBe(0);
+    expect(fs.readFileSync(sshLog, "utf8")).toContain("mkdir -p ~/nemoclaw");
+    expect(fs.readFileSync(sshLog, "utf8")).not.toContain("/home/ubuntu/nemoclaw");
+    expect(fs.readFileSync(rsyncLog, "utf8")).toContain("shade-box:~/nemoclaw/");
+    expect(fs.readFileSync(rsyncLog, "utf8")).not.toContain("/home/ubuntu/nemoclaw");
+    expect(fs.readFileSync(scpLog, "utf8")).toContain("shade-box:~/nemoclaw/.env");
+    expect(fs.readFileSync(scpLog, "utf8")).not.toContain("/home/ubuntu/nemoclaw");
+  });
+
   it("unknown onboard option exits 1", () => {
     const r = run("onboard --non-interactiv");
     expect(r.code).toBe(1);

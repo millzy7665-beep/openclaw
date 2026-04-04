@@ -69,6 +69,7 @@ const GLOBAL_COMMANDS = new Set([
 
 const REMOTE_UNINSTALL_URL =
   "https://raw.githubusercontent.com/NVIDIA/NemoClaw/refs/heads/main/uninstall.sh";
+const REMOTE_NEMOCLAW_DIR = "~/nemoclaw";
 let OPENSHELL_BIN = null;
 const MIN_LOGS_OPENSHELL_VERSION = "0.0.7";
 const NEMOCLAW_GATEWAY_NAME = "nemoclaw";
@@ -884,10 +885,10 @@ async function deploy(instanceName) {
 
   console.log("  Syncing NemoClaw to VM...");
   run(
-    `ssh -o StrictHostKeyChecking=no -o LogLevel=ERROR ${qname} 'mkdir -p /home/ubuntu/nemoclaw'`,
+    `ssh -o StrictHostKeyChecking=no -o LogLevel=ERROR ${qname} 'mkdir -p ${REMOTE_NEMOCLAW_DIR}'`,
   );
   run(
-    `rsync -az --delete --exclude node_modules --exclude .git --exclude src -e "ssh -o StrictHostKeyChecking=no -o LogLevel=ERROR" "${ROOT}/scripts" "${ROOT}/Dockerfile" "${ROOT}/nemoclaw" "${ROOT}/nemoclaw-blueprint" "${ROOT}/bin" "${ROOT}/package.json" ${qname}:/home/ubuntu/nemoclaw/`,
+    `rsync -az --delete --exclude node_modules --exclude .git --exclude src -e "ssh -o StrictHostKeyChecking=no -o LogLevel=ERROR" "${ROOT}/scripts" "${ROOT}/Dockerfile" "${ROOT}/nemoclaw" "${ROOT}/nemoclaw-blueprint" "${ROOT}/bin" "${ROOT}/package.json" ${qname}:${REMOTE_NEMOCLAW_DIR}/`,
   );
 
   const envLines = [`NVIDIA_API_KEY=${shellQuote(process.env.NVIDIA_API_KEY || "")}`];
@@ -904,10 +905,10 @@ async function deploy(instanceName) {
   fs.writeFileSync(envTmp, envLines.join("\n") + "\n", { mode: 0o600 });
   try {
     run(
-      `scp -q -o StrictHostKeyChecking=no -o LogLevel=ERROR ${shellQuote(envTmp)} ${qname}:/home/ubuntu/nemoclaw/.env`,
+      `scp -q -o StrictHostKeyChecking=no -o LogLevel=ERROR ${shellQuote(envTmp)} ${qname}:${REMOTE_NEMOCLAW_DIR}/.env`,
     );
     run(
-      `ssh -q -o StrictHostKeyChecking=no -o LogLevel=ERROR ${qname} 'chmod 600 /home/ubuntu/nemoclaw/.env'`,
+      `ssh -q -o StrictHostKeyChecking=no -o LogLevel=ERROR ${qname} 'chmod 600 ${REMOTE_NEMOCLAW_DIR}/.env'`,
     );
   } finally {
     try {
@@ -924,13 +925,13 @@ async function deploy(instanceName) {
 
   console.log("  Running setup...");
   runInteractive(
-    `ssh -t -o StrictHostKeyChecking=no -o LogLevel=ERROR ${qname} 'cd /home/ubuntu/nemoclaw && set -a && . .env && set +a && bash scripts/brev-setup.sh'`,
+    `ssh -t -o StrictHostKeyChecking=no -o LogLevel=ERROR ${qname} 'cd ${REMOTE_NEMOCLAW_DIR} && set -a && . .env && set +a && bash scripts/brev-setup.sh'`,
   );
 
   if (tgToken) {
     console.log("  Starting services...");
     run(
-      `ssh -o StrictHostKeyChecking=no -o LogLevel=ERROR ${qname} 'cd /home/ubuntu/nemoclaw && set -a && . .env && set +a && bash scripts/start-services.sh'`,
+      `ssh -o StrictHostKeyChecking=no -o LogLevel=ERROR ${qname} 'cd ${REMOTE_NEMOCLAW_DIR} && set -a && . .env && set +a && bash scripts/start-services.sh'`,
     );
   }
 
@@ -938,7 +939,7 @@ async function deploy(instanceName) {
   console.log("  Connecting to sandbox...");
   console.log("");
   runInteractive(
-    `ssh -t -o StrictHostKeyChecking=no -o LogLevel=ERROR ${qname} 'cd /home/ubuntu/nemoclaw && set -a && . .env && set +a && openshell sandbox connect nemoclaw'`,
+    `ssh -t -o StrictHostKeyChecking=no -o LogLevel=ERROR ${qname} 'cd ${REMOTE_NEMOCLAW_DIR} && set -a && . .env && set +a && openshell sandbox connect nemoclaw'`,
   );
 }
 
