@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -34,6 +35,8 @@ import {
   writeSandboxConfigSyncFile,
 } from "../bin/lib/onboard";
 import { buildWebSearchDockerConfig } from "../dist/lib/web-search";
+
+const require = createRequire(import.meta.url);
 
 describe("onboard helpers", () => {
   it("classifies sandbox create timeout failures and tracks upload progress", () => {
@@ -1144,7 +1147,7 @@ const { setupInference } = require(${onboardPath});
 
     assert.match(
       source,
-      /startRecordedStep\("sandbox", \{ sandboxName, provider, model \}\);\s*sandboxName = await createSandbox\(\s*gpu,\s*model,\s*provider,\s*preferredInferenceApi,\s*sandboxName,\s*webSearchConfig,\s*\);/,
+      /startRecordedStep\("sandbox", \{ sandboxName, provider, model \}\);\s*sandboxName = await createSandbox\(\s*gpu,\s*model,\s*provider,\s*preferredInferenceApi,\s*sandboxName,\s*nextWebSearchConfig,\s*\);/,
     );
   });
 
@@ -1782,6 +1785,59 @@ const { createSandbox } = require(${onboardPath});
       payload.commands.every((entry) => !entry.command.includes("'sandbox' 'create'")),
       "did not expect sandbox create when reusing existing sandbox",
     );
+  });
+
+  it("persists Brave config only after sandbox recreation succeeds", () => {
+    const source = fs.readFileSync(
+      path.join(import.meta.dirname, "..", "bin", "lib", "onboard.js"),
+      "utf-8",
+    );
+
+    assert.doesNotMatch(source, /current\.webSearchConfig\s*=/);
+    assert.match(
+      source,
+      /let nextWebSearchConfig = webSearchConfig;[\s\S]*sandboxName = await createSandbox\([\s\S]*nextWebSearchConfig,[\s\S]*\);\s*webSearchConfig = nextWebSearchConfig;\s*onboardSession\.markStepComplete\("sandbox", \{[\s\S]*webSearchConfig,/,
+    );
+    assert.match(
+      source,
+      /if \(resumeSandbox\) {\s*if \(webSearchConfig\) {\s*note\("  \[resume\] Reusing Brave Search configuration already baked into the sandbox\."\);\s*}\s*skippedStepMessage\("sandbox", sandboxName\);/,
+    );
+  });
+
+  it("fails before prompting when Brave validation is required in non-interactive mode", async () => {
+    const onboardPath = path.join(import.meta.dirname, "..", "bin", "lib", "onboard");
+    const credentialsPath = path.join(import.meta.dirname, "..", "bin", "lib", "credentials");
+    const credentials = require(credentialsPath);
+    const originalPrompt = credentials.prompt;
+    const originalGetCredential = credentials.getCredential;
+    const originalEnv = process.env.BRAVE_API_KEY;
+    let promptCalls = 0;
+
+    try {
+      credentials.prompt = async () => {
+        promptCalls += 1;
+        throw new Error("prompt should not run");
+      };
+      credentials.getCredential = () => null;
+      delete process.env.BRAVE_API_KEY;
+      delete require.cache[require.resolve(onboardPath)];
+      const { ensureValidatedBraveSearchCredential } = require(onboardPath);
+
+      await assert.rejects(
+        () => ensureValidatedBraveSearchCredential(true),
+        /Brave Search requires BRAVE_API_KEY or a saved Brave Search credential in non-interactive mode\./,
+      );
+      assert.equal(promptCalls, 0);
+    } finally {
+      credentials.prompt = originalPrompt;
+      credentials.getCredential = originalGetCredential;
+      if (originalEnv === undefined) {
+        delete process.env.BRAVE_API_KEY;
+      } else {
+        process.env.BRAVE_API_KEY = originalEnv;
+      }
+      delete require.cache[require.resolve(onboardPath)];
+    }
   });
 
   it("prints resume guidance when sandbox image upload times out", () => {
