@@ -877,6 +877,15 @@ async function promptValidationRecovery(label, recovery, credentialEnv = null, h
   return "selection";
 }
 
+/**
+ * Build the argument list for an OpenShell provider create/update command.
+ * @param {"create"|"update"} action - Whether to create or update.
+ * @param {string} name - Provider name.
+ * @param {string} type - Provider backend type (e.g. "openai", "anthropic").
+ * @param {string} credentialEnv - Environment variable holding the API key.
+ * @param {string} baseUrl - Optional base URL override for the provider.
+ * @returns {string[]} CLI argument array.
+ */
 function buildProviderArgs(action, name, type, credentialEnv, baseUrl) {
   const args =
     action === "create"
@@ -890,6 +899,16 @@ function buildProviderArgs(action, name, type, credentialEnv, baseUrl) {
   return args;
 }
 
+/**
+ * Create or update an inference provider in the OpenShell gateway.
+ * Attempts creation first; on failure, falls back to update.
+ * @param {string} name - Provider name (e.g. "nvidia", "anthropic").
+ * @param {string} type - Provider backend type.
+ * @param {string} credentialEnv - Environment variable holding the API key.
+ * @param {string} baseUrl - Base URL for the inference endpoint.
+ * @param {Record<string, string>} env - Additional environment variables.
+ * @returns {{ ok: boolean, status?: number, message?: string }}
+ */
 function upsertProvider(name, type, credentialEnv, baseUrl, env = {}) {
   const createArgs = buildProviderArgs("create", name, type, credentialEnv, baseUrl);
   const runOpts = { ignoreError: true, env, stdio: ["ignore", "pipe", "pipe"] };
@@ -899,20 +918,28 @@ function upsertProvider(name, type, credentialEnv, baseUrl, env = {}) {
     return { ok: true };
   }
 
+  const createOutput = compactText(`${createResult.stderr || ""} ${createResult.stdout || ""}`);
+  const alreadyExists = /already.?exists/i.test(createOutput);
+
   const updateArgs = buildProviderArgs("update", name, type, credentialEnv, baseUrl);
   const updateResult = runOpenshell(updateArgs, runOpts);
   if (updateResult.status !== 0) {
     const output =
-      compactText(`${createResult.stderr || ""} ${updateResult.stderr || ""}`) ||
-      compactText(`${createResult.stdout || ""} ${updateResult.stdout || ""}`) ||
+      compactText(`${updateResult.stderr || ""}`) ||
+      compactText(`${updateResult.stdout || ""}`) ||
+      (!alreadyExists ? createOutput : "") ||
       `Failed to create or update provider '${name}'.`;
     return {
       ok: false,
-      status: updateResult.status || createResult.status || 1,
+      status: updateResult.status || 1,
       message: output,
     };
   }
-  console.log(`✓ Updated provider ${name}`);
+  if (alreadyExists) {
+    console.log(`✓ Provider ${name} already exists — updated credentials`);
+  } else {
+    console.log(`✓ Updated provider ${name}`);
+  }
   return { ok: true };
 }
 
