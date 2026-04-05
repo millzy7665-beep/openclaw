@@ -161,7 +161,10 @@ Start auxiliary services, such as the Telegram bridge and cloudflared tunnel.
 $ nemoclaw start
 ```
 
-Requires `TELEGRAM_BOT_TOKEN` for the Telegram bridge.
+| Environment variable | Required | Description |
+|---|---|---|
+| `TELEGRAM_BOT_TOKEN` | For Telegram bridge | Bot token from @BotFather. The bridge starts only when this is set. |
+| `CLOUDFLARE_TUNNEL_TOKEN` | For named tunnel | Token from the Cloudflare Zero Trust dashboard. When set, uses a named tunnel instead of a random `*.trycloudflare.com` quick tunnel. The hostname is configured in the dashboard. |
 
 ### `nemoclaw stop`
 

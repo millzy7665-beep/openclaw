@@ -14,9 +14,10 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 DASHBOARD_PORT="${DASHBOARD_PORT:-18789}"
+CLOUDFLARE_TUNNEL_TOKEN="${CLOUDFLARE_TUNNEL_TOKEN:-}"
 
 # ── Parse flags ──────────────────────────────────────────────────
 SANDBOX_NAME="${NEMOCLAW_SANDBOX:-${SANDBOX_NAME:-default}}"
@@ -94,6 +95,25 @@ stop_service() {
   fi
 }
 
+# Returns the active tunnel URL.
+# Named tunnels via token: cloudflared logs hostname inside a JSON config= line,
+#   e.g. config="{\"ingress\":[{\"hostname\":\"example.com\",\"service\":\"http://localhost:18789\"},...}],...}"
+#   We match the ingress entry whose service targets DASHBOARD_PORT to handle multi-route tunnels.
+# Quick tunnels: cloudflared logs the randomly-assigned *.trycloudflare.com URL.
+get_tunnel_url() {
+  [ -f "$PIDDIR/cloudflared.log" ] || return 0
+  local host
+  # Named tunnel via token: find the ingress entry for our port, extract its hostname.
+  host="$(grep "localhost:${DASHBOARD_PORT}" "$PIDDIR/cloudflared.log" 2>/dev/null \
+    | grep -o '\\"hostname\\":\\"[^\\"]*\\"' \
+    | sed 's/\\"hostname\\":\\"//;s/\\"//' | grep -v '^$' | head -1 || true)"
+  if [ -n "$host" ]; then
+    echo "https://${host}"
+  else
+    grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$PIDDIR/cloudflared.log" 2>/dev/null | head -1 || true
+  fi
+}
+
 show_status() {
   mkdir -p "$PIDDIR"
   echo ""
@@ -106,12 +126,10 @@ show_status() {
   done
   echo ""
 
-  if [ -f "$PIDDIR/cloudflared.log" ]; then
-    local url
-    url="$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$PIDDIR/cloudflared.log" 2>/dev/null | head -1 || true)"
-    if [ -n "$url" ]; then
-      info "Public URL: $url"
-    fi
+  local url
+  url="$(get_tunnel_url)"
+  if [ -n "$url" ]; then
+    info "Public URL: $url"
   fi
 }
 
@@ -159,18 +177,26 @@ do_start() {
 
   # 3. cloudflared tunnel
   if command -v cloudflared >/dev/null 2>&1; then
-    start_service cloudflared \
-      cloudflared tunnel --url "http://localhost:$DASHBOARD_PORT"
+    if [ -n "$CLOUDFLARE_TUNNEL_TOKEN" ]; then
+      # Named tunnel — routes and hostname are configured in the Cloudflare
+      # Zero Trust dashboard; no local --url flag needed.
+      start_service cloudflared \
+        cloudflared tunnel run --token "$CLOUDFLARE_TUNNEL_TOKEN"
+    else
+      # Quick tunnel — assigns a random *.trycloudflare.com URL.
+      start_service cloudflared \
+        cloudflared tunnel --url "http://localhost:$DASHBOARD_PORT"
+    fi
   else
     warn "cloudflared not found — no public URL. Install it separately if you need a public tunnel."
   fi
 
-  # Wait for cloudflared to publish URL
+  # Wait for cloudflared to publish URL (both quick and named tunnels).
   if is_running cloudflared; then
     info "Waiting for tunnel URL..."
     for _ in $(seq 1 15); do
       local url
-      url="$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$PIDDIR/cloudflared.log" 2>/dev/null | head -1 || true)"
+      url="$(get_tunnel_url)"
       if [ -n "$url" ]; then
         break
       fi
@@ -184,10 +210,8 @@ do_start() {
   echo "  │  NemoClaw Services                                  │"
   echo "  │                                                     │"
 
-  local tunnel_url=""
-  if [ -f "$PIDDIR/cloudflared.log" ]; then
-    tunnel_url="$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$PIDDIR/cloudflared.log" 2>/dev/null | head -1 || true)"
-  fi
+  local tunnel_url
+  tunnel_url="$(get_tunnel_url)"
 
   if [ -n "$tunnel_url" ]; then
     printf "  │  Public URL:  %-40s│\n" "$tunnel_url"
@@ -205,9 +229,11 @@ do_start() {
   echo ""
 }
 
-# Dispatch
-case "$ACTION" in
-  stop) do_stop ;;
-  status) show_status ;;
-  start) do_start ;;
-esac
+# Dispatch — skipped when the script is sourced (e.g. for unit tests).
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  case "$ACTION" in
+    stop) do_stop ;;
+    status) show_status ;;
+    start) do_start ;;
+  esac
+fi

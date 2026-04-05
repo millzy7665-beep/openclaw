@@ -139,6 +139,14 @@ The `start` command launches the following services:
 
 The Telegram bridge starts only when the `TELEGRAM_BOT_TOKEN` environment variable is set.
 
+By default, the tunnel assigns a random `*.trycloudflare.com` URL on every start (quick tunnel).
+To use a stable custom domain, set `CLOUDFLARE_TUNNEL_TOKEN` (named tunnel token from the Cloudflare Zero Trust dashboard). The hostname is configured in the Cloudflare Zero Trust dashboard, not locally:
+
+```console
+$ export CLOUDFLARE_TUNNEL_TOKEN=eyJ...
+$ nemoclaw start
+```
+
 ## Step 11: Verify the Services
 
 Check that the Telegram bridge is running:

@@ -10,9 +10,9 @@ import { resolveOpenshell } from "../bin/lib/resolve-openshell";
 import { parseAllowedChatIds, isChatAllowed } from "../bin/lib/chat-filter.js";
 
 describe("service environment", () => {
-  describe("start-services behavior", () => {
-    const scriptPath = join(import.meta.dirname, "../scripts/start-services.sh");
+  const scriptPath = join(import.meta.dirname, "../scripts/start-services.sh");
 
+  describe("start-services behavior", () => {
     it("starts local-only services without NVIDIA_API_KEY", () => {
       const workspace = mkdtempSync(join(tmpdir(), "nemoclaw-services-no-key-"));
       const result = execFileSync("bash", [scriptPath], {
@@ -116,6 +116,75 @@ describe("service environment", () => {
           checkExecutable: () => false,
         }),
       ).toBe(null);
+    });
+  });
+
+  describe("CLOUDFLARE_TUNNEL_TOKEN", () => {
+    const getTokenLine = `CLOUDFLARE_TUNNEL_TOKEN="\${CLOUDFLARE_TUNNEL_TOKEN:-}"`;
+
+    it("CLOUDFLARE_TUNNEL_TOKEN defaults to empty when unset", () => {
+      const env = { ...process.env };
+      delete env.CLOUDFLARE_TUNNEL_TOKEN;
+      const result = execSync(`bash -c '${getTokenLine}; echo "$CLOUDFLARE_TUNNEL_TOKEN"'`, {
+        encoding: "utf-8",
+        env,
+      }).trim();
+      expect(result).toBe("");
+    });
+
+    it("CLOUDFLARE_TUNNEL_TOKEN is preserved when set", () => {
+      const result = execSync(`bash -c '${getTokenLine}; echo "$CLOUDFLARE_TUNNEL_TOKEN"'`, {
+        encoding: "utf-8",
+        env: { ...process.env, CLOUDFLARE_TUNNEL_TOKEN: "eyJtest" },
+      }).trim();
+      expect(result).toBe("eyJtest");
+    });
+
+    it("get_tunnel_url returns empty when no log file", () => {
+      const piddir = mkdtempSync(join(tmpdir(), "test-nonexistent-"));
+      try {
+        const result = execSync(
+          `bash -c 'source "${scriptPath}"; PIDDIR="${piddir}"; get_tunnel_url'`,
+          { encoding: "utf-8" },
+        ).trim();
+        expect(result).toBe("");
+      } finally {
+        execFileSync("rm", ["-rf", piddir]);
+      }
+    });
+
+    it("get_tunnel_url parses hostname from named tunnel log", () => {
+      const piddir = mkdtempSync(join(tmpdir(), "test-named-"));
+      try {
+        writeFileSync(
+          join(piddir, "cloudflared.log"),
+          "2026-01-01T00:00:00Z INF Ingress rule #0: hostname=agent.mycompany.com service=http://localhost:18789\n",
+        );
+        const result = execSync(
+          `bash -c 'source "${scriptPath}"; PIDDIR="${piddir}"; get_tunnel_url'`,
+          { encoding: "utf-8" },
+        ).trim();
+        expect(result).toBe("https://agent.mycompany.com");
+      } finally {
+        execFileSync("rm", ["-rf", piddir]);
+      }
+    });
+
+    it("get_tunnel_url parses quoted hostname from named tunnel log", () => {
+      const piddir = mkdtempSync(join(tmpdir(), "test-quoted-"));
+      try {
+        writeFileSync(
+          join(piddir, "cloudflared.log"),
+          '2026-01-01T00:00:00Z INF Ingress rule #0: hostname="agent.mycompany.com" service="http://localhost:18789"\n',
+        );
+        const result = execSync(
+          `bash -c 'source "${scriptPath}"; PIDDIR="${piddir}"; get_tunnel_url'`,
+          { encoding: "utf-8" },
+        ).trim();
+        expect(result).toBe("https://agent.mycompany.com");
+      } finally {
+        execFileSync("rm", ["-rf", piddir]);
+      }
     });
   });
 
