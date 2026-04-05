@@ -512,6 +512,16 @@ describe("policies", () => {
         expect(content.includes(expectedBinary)).toBe(true);
       }
     });
+
+    it("docker preset targets clients that exist inside the sandbox", () => {
+      const content = policies.loadPreset("docker");
+      expect(content).toBeTruthy();
+      expect(content.includes("/usr/bin/docker")).toBe(false);
+      expect(content.includes("/usr/local/bin/node")).toBe(true);
+      expect(content.includes("/usr/bin/node")).toBe(true);
+      expect(content.includes("/usr/local/bin/curl")).toBe(true);
+      expect(content.includes("/usr/bin/curl")).toBe(true);
+    });
   });
 
   describe("selectFromList", () => {
