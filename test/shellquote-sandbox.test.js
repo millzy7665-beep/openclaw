@@ -10,7 +10,7 @@ describe("sandboxName command hardening in onboard.js", () => {
   );
 
   it("re-validates sandboxName at the createSandbox boundary", () => {
-    expect(src).toMatch(/const sandboxName = validateName\(/);
+    expect(src).toMatch(/const sandboxName = sandboxNameOverride\s*\?\s*validateSandboxName\(/);
   });
 
   it("runs setup-dns-proxy.sh through the argv helper instead of bash -c interpolation", () => {

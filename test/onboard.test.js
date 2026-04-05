@@ -1485,7 +1485,7 @@ const { createSandbox } = require(${onboardPath});
     assert.equal(result.status, 0, result.stderr);
     const payload = JSON.parse(result.stdout.trim().split("\n").pop());
     assert.equal(payload.ok, false);
-    assert.match(payload.message, /Invalid sandbox name/);
+    assert.match(payload.message, /(Invalid sandbox name|sandbox name is required)/);
     assert.deepEqual(payload.commands, []);
   });
 
