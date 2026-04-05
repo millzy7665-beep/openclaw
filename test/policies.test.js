@@ -119,6 +119,7 @@ describe("policies", () => {
         "npm",
         "outlook",
         "pypi",
+        "sidclaw",
         "slack",
         "telegram",
       ];
