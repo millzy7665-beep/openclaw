@@ -6,15 +6,18 @@
 # gateway as the 'gateway' user, then drops to 'sandbox' for agent commands.
 #
 # SECURITY: The gateway runs as a separate user so the sandboxed agent cannot
-# kill it or restart it with a tampered config (CVE: fake-HOME bypass).
-# The config hash is verified at startup to detect tampering.
+# kill it or restart it with a tampered HOME or a rewritten .openclaw wrapper
+# (CVE: fake-HOME bypass). The wrapper layout and config symlink are verified
+# at startup before the gateway launches.
 #
 # Optional env:
 #   NVIDIA_API_KEY                API key for NVIDIA-hosted inference
 #   CHAT_UI_URL                   Browser origin that will access the forwarded dashboard
+#   OPENCLAW_STATE_DIR            Active OpenClaw state dir (default: /sandbox/.openclaw)
+#   OPENCLAW_CONFIG_PATH          Active OpenClaw config path
 #   NEMOCLAW_DISABLE_DEVICE_AUTH  Build-time only. Set to "1" to skip device-pairing auth
-#                                 (development/headless). Has no runtime effect — openclaw.json
-#                                 is baked at image build and verified by hash at startup.
+#                                 (development/headless). Runtime changes belong in the
+#                                 OpenClaw config, not this env var.
 
 set -euo pipefail
 
@@ -96,21 +99,84 @@ NEMOCLAW_CMD=("$@")
 CHAT_UI_URL="${CHAT_UI_URL:-http://127.0.0.1:18789}"
 PUBLIC_PORT=18789
 OPENCLAW="$(command -v openclaw)" # Resolve once, use absolute path everywhere
+OPENCLAW_STATE_DIR="${OPENCLAW_STATE_DIR:-/sandbox/.openclaw}"
+OPENCLAW_CONFIG_PATH="${OPENCLAW_CONFIG_PATH:-/sandbox/.openclaw-data/config/openclaw.json}"
+OPENCLAW_CONFIG_SYMLINK="${OPENCLAW_STATE_DIR}/openclaw.json"
+OPENCLAW_WRAPPER_ENTRIES=(
+  openclaw.json
+  agents
+  extensions
+  workspace
+  skills
+  hooks
+  identity
+  devices
+  canvas
+  cron
+  memory
+  update-check.json
+)
+export OPENCLAW_STATE_DIR OPENCLAW_CONFIG_PATH
 
-# ── Config integrity check ──────────────────────────────────────
-# The config hash was pinned at build time. If it doesn't match,
-# someone (or something) has tampered with the config.
+# ── OpenClaw layout verification ────────────────────────────────
+# The .openclaw wrapper stays read-only and symlink-validated. The live
+# config file is writable and lives outside the wrapper at
+# ${OPENCLAW_CONFIG_PATH}.
 
-verify_config_integrity() {
-  local hash_file="/sandbox/.openclaw/.config-hash"
-  if [ ! -f "$hash_file" ]; then
-    echo "[SECURITY] Config hash file missing — refusing to start without integrity verification" >&2
+verify_wrapper_symlink() {
+  local name="$1"
+  local expected="$2"
+  local entry="${OPENCLAW_STATE_DIR}/${name}"
+  local target
+
+  if [ ! -L "$entry" ]; then
+    echo "[SECURITY] OpenClaw config wrapper entry is not a symlink: ${entry}" >&2
     return 1
   fi
-  if ! (cd /sandbox/.openclaw && sha256sum -c "$hash_file" --status 2>/dev/null); then
-    echo "[SECURITY] openclaw.json integrity check FAILED — config may have been tampered with" >&2
-    echo "[SECURITY] Expected hash: $(cat "$hash_file")" >&2
-    echo "[SECURITY] Actual hash:   $(sha256sum /sandbox/.openclaw/openclaw.json)" >&2
+  target="$(readlink -f "$entry" 2>/dev/null || true)"
+  if [ "$target" != "$expected" ]; then
+    echo "[SECURITY] OpenClaw config wrapper target mismatch: ${entry} -> ${target} (expected ${expected})" >&2
+    return 1
+  fi
+}
+
+verify_config_layout() {
+  local config_dir openclaw_data_dir name expected entry target
+  if [ ! -d "$OPENCLAW_STATE_DIR" ]; then
+    echo "[SECURITY] OpenClaw config wrapper directory missing: ${OPENCLAW_STATE_DIR}" >&2
+    return 1
+  fi
+  config_dir="$(dirname "$OPENCLAW_CONFIG_PATH")"
+  openclaw_data_dir="$(dirname "$config_dir")"
+  if [ ! -d "$config_dir" ]; then
+    echo "[SECURITY] OpenClaw config directory missing: ${config_dir}" >&2
+    return 1
+  fi
+
+  for name in "${OPENCLAW_WRAPPER_ENTRIES[@]}"; do
+    case "$name" in
+      openclaw.json) expected="$OPENCLAW_CONFIG_PATH" ;;
+      *) expected="${openclaw_data_dir}/${name}" ;;
+    esac
+    verify_wrapper_symlink "$name" "$expected" || return 1
+  done
+
+  for entry in "${OPENCLAW_STATE_DIR}"/*; do
+    [ -L "$entry" ] || continue
+    name="$(basename "$entry")"
+    case " ${OPENCLAW_WRAPPER_ENTRIES[*]} " in
+      *" ${name} "*) continue ;;
+    esac
+    target="$(readlink -f "$entry" 2>/dev/null || true)"
+    expected="${openclaw_data_dir}/${name}"
+    if [ "$target" != "$expected" ]; then
+      echo "[SECURITY] OpenClaw config wrapper target mismatch: ${entry} -> ${target} (expected ${expected})" >&2
+      return 1
+    fi
+  done
+
+  if [ ! -f "$OPENCLAW_CONFIG_PATH" ]; then
+    echo "[SECURITY] OpenClaw config file missing: ${OPENCLAW_CONFIG_PATH}" >&2
     return 1
   fi
 }
@@ -123,7 +189,8 @@ write_auth_profile() {
   python3 - <<'PYAUTH'
 import json
 import os
-path = os.path.expanduser('~/.openclaw/agents/main/agent/auth-profiles.json')
+state_dir = os.environ.get('OPENCLAW_STATE_DIR', os.path.expanduser('~/.openclaw'))
+path = os.path.join(state_dir, 'agents', 'main', 'agent', 'auth-profiles.json')
 os.makedirs(os.path.dirname(path), exist_ok=True)
 json.dump({
     'nvidia:manual': {
@@ -144,7 +211,7 @@ print_dashboard_urls() {
     python3 - <<'PYTOKEN'
 import json
 import os
-path = '/sandbox/.openclaw/openclaw.json'
+path = os.environ.get('OPENCLAW_CONFIG_PATH', '/sandbox/.openclaw/openclaw.json')
 try:
     cfg = json.load(open(path))
 except Exception:
@@ -341,8 +408,8 @@ echo 'Setting up NemoClaw...' >&2
 if [ "$(id -u)" -ne 0 ]; then
   echo "[gateway] Running as non-root (uid=$(id -u)) — privilege separation disabled" >&2
   export HOME=/sandbox
-  if ! verify_config_integrity; then
-    echo "[SECURITY] Config integrity check failed — refusing to start (non-root mode)" >&2
+  if ! verify_config_layout; then
+    echo "[SECURITY] OpenClaw config layout check failed — refusing to start (non-root mode)" >&2
     exit 1
   fi
   write_auth_profile
@@ -372,8 +439,8 @@ fi
 
 # ── Root path (full privilege separation via gosu) ─────────────
 
-# Verify config integrity before starting anything
-verify_config_integrity
+# Verify the OpenClaw config path wiring before starting anything
+verify_config_layout
 
 # Write auth profile as sandbox user (needs writable .openclaw-data)
 gosu sandbox bash -c "$(declare -f write_auth_profile); write_auth_profile"
@@ -392,19 +459,6 @@ chmod 600 /tmp/gateway.log
 touch /tmp/auto-pair.log
 chown sandbox:sandbox /tmp/auto-pair.log
 chmod 600 /tmp/auto-pair.log
-
-# Verify ALL symlinks in .openclaw point to expected .openclaw-data targets.
-# Dynamic scan so future OpenClaw symlinks are covered automatically.
-for entry in /sandbox/.openclaw/*; do
-  [ -L "$entry" ] || continue
-  name="$(basename "$entry")"
-  target="$(readlink -f "$entry" 2>/dev/null || true)"
-  expected="/sandbox/.openclaw-data/$name"
-  if [ "$target" != "$expected" ]; then
-    echo "[SECURITY] Symlink $entry points to unexpected target: $target (expected $expected)" >&2
-    exit 1
-  fi
-done
 
 # Lock .openclaw directory after symlink validation: set the immutable flag
 # so symlinks cannot be swapped at runtime even if DAC or Landlock are
