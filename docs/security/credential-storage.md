@@ -20,7 +20,10 @@ status: published
   SPDX-License-Identifier: Apache-2.0
 -->
 
-# Credential Storage
+# Credential Storage Security
+
+NemoClaw stores API keys and tokens on disk at `~/.nemoclaw/credentials.json`.
+This page covers the file layout, permission model, and best practices for securing, rotating, and auditing stored credentials.
 
 ## Location
 
@@ -144,7 +147,7 @@ drwx------  ... .nemoclaw/
 -rw-------  ... credentials.json
 ```
 
-## Related Topics
+## Next Steps
 
 - [Architecture](../reference/architecture.md) for the full host-side state and config reference.
 - [Security Best Practices](best-practices.md) for the complete security controls framework.
