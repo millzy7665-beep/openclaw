@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -34,6 +35,8 @@ import {
   writeSandboxConfigSyncFile,
 } from "../bin/lib/onboard";
 import { buildWebSearchDockerConfig } from "../dist/lib/web-search";
+
+const require = createRequire(import.meta.url);
 
 describe("onboard helpers", () => {
   it("classifies sandbox create timeout failures and tracks upload progress", () => {
@@ -1144,7 +1147,7 @@ const { setupInference } = require(${onboardPath});
 
     assert.match(
       source,
-      /startRecordedStep\("sandbox", \{ sandboxName, provider, model \}\);\s*sandboxName = await createSandbox\(\s*gpu,\s*model,\s*provider,\s*preferredInferenceApi,\s*sandboxName,\s*webSearchConfig,\s*\);/,
+      /startRecordedStep\("sandbox", \{ sandboxName, provider, model \}\);\s*sandboxName = await createSandbox\(\s*gpu,\s*model,\s*provider,\s*preferredInferenceApi,\s*sandboxName,\s*nextWebSearchConfig,\s*\);/,
     );
   });
 
@@ -1333,10 +1336,20 @@ runner.run = (command, opts = {}) => {
   commands.push({ command, env: opts.env || null });
   return { status: 0 };
 };
+runner.runFile = (file, args = [], opts = {}) => {
+  commands.push({ type: "runFile", file, args, env: opts.env || null });
+  return { status: 0 };
+};
 runner.runCapture = (command) => {
   if (command.includes("'sandbox' 'get' 'my-assistant'")) return "";
   if (command.includes("'sandbox' 'list'")) return "my-assistant Ready";
-  if (command.includes("sandbox exec my-assistant curl -sf http://localhost:18789/")) return "ok";
+  if (
+    command.includes(
+      "'sandbox' 'exec' 'my-assistant' 'curl' '-sf' 'http://localhost:18789/'",
+    )
+  ) {
+    return "ok";
+  }
   return "";
 };
 registry.registerSandbox = () => true;
@@ -1408,6 +1421,74 @@ const { createSandbox } = require(${onboardPath});
     );
   });
 
+  it("rejects a whitespace-only sandboxNameOverride before any shell helpers run", async () => {
+    const repoRoot = path.join(import.meta.dirname, "..");
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nemoclaw-onboard-blank-override-"));
+    const scriptPath = path.join(tmpDir, "blank-sandbox-override.js");
+    const onboardPath = JSON.stringify(path.join(repoRoot, "bin", "lib", "onboard.js"));
+    const runnerPath = JSON.stringify(path.join(repoRoot, "bin", "lib", "runner.js"));
+    const registryPath = JSON.stringify(path.join(repoRoot, "bin", "lib", "registry.js"));
+    const preflightPath = JSON.stringify(path.join(repoRoot, "bin", "lib", "preflight.js"));
+    const credentialsPath = JSON.stringify(path.join(repoRoot, "bin", "lib", "credentials.js"));
+
+    const script = String.raw`
+const runner = require(${runnerPath});
+const registry = require(${registryPath});
+const preflight = require(${preflightPath});
+const credentials = require(${credentialsPath});
+
+const commands = [];
+runner.run = (command, opts = {}) => {
+  commands.push({ type: "run", command, env: opts.env || null });
+  return { status: 0 };
+};
+runner.runFile = (file, args = [], opts = {}) => {
+  commands.push({ type: "runFile", file, args, env: opts.env || null });
+  return { status: 0 };
+};
+runner.runCapture = (command) => {
+  commands.push({ type: "runCapture", command });
+  return "";
+};
+registry.registerSandbox = () => true;
+registry.removeSandbox = () => true;
+preflight.checkPortAvailable = async () => ({ ok: true });
+credentials.prompt = async () => {
+  throw new Error("prompt should not be reached for an explicit override");
+};
+
+const { createSandbox } = require(${onboardPath});
+
+(async () => {
+  try {
+    await createSandbox(null, "gpt-5.4", "nvidia-prod", null, "   ");
+    console.log(JSON.stringify({ ok: true, commands }));
+  } catch (error) {
+    console.log(JSON.stringify({ ok: false, message: error.message, commands }));
+  }
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
+`;
+    fs.writeFileSync(scriptPath, script);
+
+    const result = spawnSync(process.execPath, [scriptPath], {
+      cwd: repoRoot,
+      encoding: "utf-8",
+      env: {
+        ...process.env,
+        HOME: tmpDir,
+      },
+    });
+
+    assert.equal(result.status, 0, result.stderr);
+    const payload = JSON.parse(result.stdout.trim().split("\n").pop());
+    assert.equal(payload.ok, false);
+    assert.match(payload.message, /(Invalid sandbox name|sandbox name is required)/);
+    assert.deepEqual(payload.commands, []);
+  });
+
   it("binds the dashboard forward to 0.0.0.0 when CHAT_UI_URL points to a remote host", async () => {
     const repoRoot = path.join(import.meta.dirname, "..");
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nemoclaw-onboard-remote-forward-"));
@@ -1437,10 +1518,20 @@ runner.run = (command, opts = {}) => {
   commands.push({ command, env: opts.env || null });
   return { status: 0 };
 };
+runner.runFile = (file, args = [], opts = {}) => {
+  commands.push({ type: "runFile", file, args, env: opts.env || null });
+  return { status: 0 };
+};
 runner.runCapture = (command) => {
   if (command.includes("'sandbox' 'get' 'my-assistant'")) return "";
   if (command.includes("'sandbox' 'list'")) return "my-assistant Ready";
-  if (command.includes("sandbox exec my-assistant curl -sf http://localhost:18789/")) return "ok";
+  if (
+    command.includes(
+      "'sandbox' 'exec' 'my-assistant' 'curl' '-sf' 'http://localhost:18789/'",
+    )
+  ) {
+    return "ok";
+  }
   return "";
 };
 registry.registerSandbox = () => true;
@@ -1528,13 +1619,23 @@ runner.run = (command, opts = {}) => {
   commands.push({ command, env: opts.env || null });
   return { status: 0 };
 };
+runner.runFile = (file, args = [], opts = {}) => {
+  commands.push({ type: "runFile", file, args, env: opts.env || null });
+  return { status: 0 };
+};
 runner.runCapture = (command) => {
   if (command.includes("'sandbox' 'get' 'my-assistant'")) return "";
   if (command.includes("'sandbox' 'list'")) {
     sandboxListCalls += 1;
     return sandboxListCalls >= 2 ? "my-assistant Ready" : "my-assistant Pending";
   }
-  if (command.includes("sandbox exec my-assistant curl -sf http://localhost:18789/")) return "ok";
+  if (
+    command.includes(
+      "'sandbox' 'exec' 'my-assistant' 'curl' '-sf' 'http://localhost:18789/'",
+    )
+  ) {
+    return "ok";
+  }
   return "";
 };
 registry.registerSandbox = () => true;
@@ -1684,6 +1785,59 @@ const { createSandbox } = require(${onboardPath});
       payload.commands.every((entry) => !entry.command.includes("'sandbox' 'create'")),
       "did not expect sandbox create when reusing existing sandbox",
     );
+  });
+
+  it("persists Brave config only after sandbox recreation succeeds", () => {
+    const source = fs.readFileSync(
+      path.join(import.meta.dirname, "..", "bin", "lib", "onboard.js"),
+      "utf-8",
+    );
+
+    assert.doesNotMatch(source, /current\.webSearchConfig\s*=/);
+    assert.match(
+      source,
+      /let nextWebSearchConfig = webSearchConfig;[\s\S]*sandboxName = await createSandbox\([\s\S]*nextWebSearchConfig,[\s\S]*\);\s*webSearchConfig = nextWebSearchConfig;\s*onboardSession\.markStepComplete\("sandbox", \{[\s\S]*webSearchConfig,/,
+    );
+    assert.match(
+      source,
+      /if \(resumeSandbox\) {\s*if \(webSearchConfig\) {\s*note\("  \[resume\] Reusing Brave Search configuration already baked into the sandbox\."\);\s*}\s*skippedStepMessage\("sandbox", sandboxName\);/,
+    );
+  });
+
+  it("fails before prompting when Brave validation is required in non-interactive mode", async () => {
+    const onboardPath = path.join(import.meta.dirname, "..", "bin", "lib", "onboard");
+    const credentialsPath = path.join(import.meta.dirname, "..", "bin", "lib", "credentials");
+    const credentials = require(credentialsPath);
+    const originalPrompt = credentials.prompt;
+    const originalGetCredential = credentials.getCredential;
+    const originalEnv = process.env.BRAVE_API_KEY;
+    let promptCalls = 0;
+
+    try {
+      credentials.prompt = async () => {
+        promptCalls += 1;
+        throw new Error("prompt should not run");
+      };
+      credentials.getCredential = () => null;
+      delete process.env.BRAVE_API_KEY;
+      delete require.cache[require.resolve(onboardPath)];
+      const { ensureValidatedBraveSearchCredential } = require(onboardPath);
+
+      await assert.rejects(
+        () => ensureValidatedBraveSearchCredential(true),
+        /Brave Search requires BRAVE_API_KEY or a saved Brave Search credential in non-interactive mode\./,
+      );
+      assert.equal(promptCalls, 0);
+    } finally {
+      credentials.prompt = originalPrompt;
+      credentials.getCredential = originalGetCredential;
+      if (originalEnv === undefined) {
+        delete process.env.BRAVE_API_KEY;
+      } else {
+        process.env.BRAVE_API_KEY = originalEnv;
+      }
+      delete require.cache[require.resolve(onboardPath)];
+    }
   });
 
   it("prints resume guidance when sandbox image upload times out", () => {
