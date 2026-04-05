@@ -385,7 +385,9 @@ function compareVersions(left = "0.0.0", right = "0.0.0") {
 
 function getMinimumOpenshellVersion(blueprintText = null) {
   if (blueprintText == null) {
-    return getMinimumOpenshellVersionFromFile(path.join(ROOT, "nemoclaw-blueprint", "blueprint.yaml"));
+    return getMinimumOpenshellVersionFromFile(
+      path.join(ROOT, "nemoclaw-blueprint", "blueprint.yaml"),
+    );
   }
   return parseMinimumOpenshellVersion(String(blueprintText));
 }
