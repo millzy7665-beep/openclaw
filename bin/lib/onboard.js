@@ -2030,7 +2030,7 @@ async function ensureNamedCredential(envName, label, helpUrl = null) {
   return replaceNamedCredential(envName, label, helpUrl);
 }
 
-function waitForSandboxReady(sandboxName, attempts = 10, delaySeconds = 2) {
+function waitForSandboxReady(sandboxName, attempts = 15, delaySeconds = 4) {
   for (let i = 0; i < attempts; i += 1) {
     const podPhase = runCaptureOpenshell(
       [
@@ -2318,9 +2318,11 @@ async function startGatewayWithOptions(_gpu, { exitOnFailure = true } = {}) {
   }
 
   // Retry gateway start with exponential backoff. On some hosts (Horde VMs,
-  // first-run environments) the embedded k3s needs more time than OpenShell's
-  // internal health-check window allows. Retrying after a clean destroy lets
-  // the second attempt benefit from cached images and cleaner cgroup state.
+  // first-run environments, Colima on macOS) the embedded k3s needs more time
+  // than OpenShell's internal health-check window allows.
+  //
+  // The first retry keeps the existing gateway (to preserve cached images and
+  // k3s state); only subsequent retries destroy and recreate.
   // See: https://github.com/NVIDIA/OpenShell/issues/433
   const retries = exitOnFailure ? 2 : 0;
   try {
@@ -2341,8 +2343,8 @@ async function startGatewayWithOptions(_gpu, { exitOnFailure = true } = {}) {
         }
         console.log("  Waiting for gateway health...");
 
-        const healthPollCount = envInt("NEMOCLAW_HEALTH_POLL_COUNT", 5);
-        const healthPollInterval = envInt("NEMOCLAW_HEALTH_POLL_INTERVAL", 2);
+        const healthPollCount = envInt("NEMOCLAW_HEALTH_POLL_COUNT", 30);
+        const healthPollInterval = envInt("NEMOCLAW_HEALTH_POLL_INTERVAL", 5);
         for (let i = 0; i < healthPollCount; i++) {
           const status = runCaptureOpenshell(["status"], { ignoreError: true });
           const namedInfo = runCaptureOpenshell(["gateway", "info", "-g", GATEWAY_NAME], {
@@ -2352,7 +2354,12 @@ async function startGatewayWithOptions(_gpu, { exitOnFailure = true } = {}) {
           if (isGatewayHealthy(status, namedInfo, currentInfo)) {
             return; // success
           }
-          if (i < healthPollCount - 1) sleep(healthPollInterval);
+          if (i < healthPollCount - 1) {
+            if (i === 0) {
+              console.log("  Waiting for gateway to become healthy...");
+            }
+            sleep(healthPollInterval);
+          }
         }
 
         throw new Error("Gateway failed to start");
@@ -2365,7 +2372,10 @@ async function startGatewayWithOptions(_gpu, { exitOnFailure = true } = {}) {
           console.log(
             `  Gateway start attempt ${err.attemptNumber} failed. ${err.retriesLeft} retries left...`,
           );
-          if (err.retriesLeft > 0 && exitOnFailure) {
+          // First retry: keep the gateway to preserve cached images and k3s
+          // cluster state. Only destroy on subsequent retries when a cold
+          // restart is genuinely needed.
+          if (err.retriesLeft > 0 && exitOnFailure && err.attemptNumber > 1) {
             destroyGateway();
           }
         },
@@ -3840,37 +3850,30 @@ async function _setupPolicies(sandboxName) {
       process.exit(1);
     }
 
-    if (answer.toLowerCase() === "list") {
-      // Let user pick
-      const picks = await prompt("  Enter preset names (comma-separated): ");
-      const selected = picks
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-      for (const name of selected) {
+    const presetsToApply =
+      answer.toLowerCase() === "list"
+        ? (await prompt("  Enter preset names (comma-separated): "))
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : suggestions;
+
+    for (const name of presetsToApply) {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
         try {
           policies.applyPreset(sandboxName, name);
+          break;
         } catch (err) {
           const message = err && err.message ? err.message : String(err);
           if (message.includes("Unimplemented")) {
             console.error("  OpenShell policy updates are not supported by this gateway build.");
             console.error("  This is a known issue tracked in NemoClaw #536.");
+            throw err;
           }
-          throw err;
-        }
-      }
-    } else {
-      // Apply suggested
-      for (const name of suggestions) {
-        try {
-          policies.applyPreset(sandboxName, name);
-        } catch (err) {
-          const message = err && err.message ? err.message : String(err);
-          if (message.includes("Unimplemented")) {
-            console.error("  OpenShell policy updates are not supported by this gateway build.");
-            console.error("  This is a known issue tracked in NemoClaw #536.");
+          if (!message.includes("sandbox not found") || attempt === 2) {
+            throw err;
           }
-          throw err;
+          sleep(2);
         }
       }
     }
