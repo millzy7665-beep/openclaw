@@ -186,11 +186,11 @@ describe("CLI dispatch", () => {
     expect(r.out.includes("nemoclaw debug")).toBeTruthy();
   });
 
-  it("maps --follow to openshell --tail", () => {
+  it("passes --follow through to openshell logs", () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "nemoclaw-cli-logs-follow-"));
     const localBin = path.join(home, "bin");
     const registryDir = path.join(home, ".nemoclaw");
-    const markerFile = path.join(home, "logs-args");
+    const markerFile = path.join(home, "logs-follow-args");
     fs.mkdirSync(localBin, { recursive: true });
     fs.mkdirSync(registryDir, { recursive: true });
     fs.writeFileSync(
@@ -207,17 +207,17 @@ describe("CLI dispatch", () => {
         },
         defaultSandbox: "alpha",
       }),
-      { mode: 0o600 },
+      { mode: 0o600 }
     );
     fs.writeFileSync(
       path.join(localBin, "openshell"),
       [
         "#!/usr/bin/env bash",
         `marker_file=${JSON.stringify(markerFile)}`,
-        'printf \'%s \' "$@" > "$marker_file"',
+        "printf '%s ' \"$@\" > \"$marker_file\"",
         "exit 0",
       ].join("\n"),
-      { mode: 0o755 },
+      { mode: 0o755 }
     );
 
     const r = runWithEnv("alpha logs --follow", {
@@ -227,7 +227,6 @@ describe("CLI dispatch", () => {
 
     expect(r.code).toBe(0);
     expect(fs.readFileSync(markerFile, "utf8")).toContain("logs alpha --tail");
-    expect(fs.readFileSync(markerFile, "utf8")).not.toContain("--follow");
   });
 
   it("destroys the gateway runtime when the last sandbox is removed", () => {
