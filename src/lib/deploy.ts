@@ -105,6 +105,37 @@ export function buildDeployEnvLines(opts: {
   return envLines;
 }
 
+function normalizeBrevGpuName(value: string | undefined): string {
+  const trimmed = String(value || "").trim();
+  if (!trimmed) return "";
+  return trimmed.replace(/^nvidia-(?:tesla-)?/i, "").toUpperCase();
+}
+
+function firstNonEmptyValue(...values: Array<string | undefined>): string {
+  for (const value of values) {
+    const trimmed = String(value ?? "").trim();
+    if (trimmed) return trimmed;
+  }
+  return "";
+}
+
+function resolveBrevCreateConfig(env: NodeJS.ProcessEnv): {
+  type: string;
+  gpuName: string;
+  provider: string;
+} {
+  const legacyGpu = String(env.NEMOCLAW_GPU || "").trim();
+  const legacyParts = legacyGpu.includes(":") ? legacyGpu.split(":") : [legacyGpu];
+  const type = firstNonEmptyValue(env.NEMOCLAW_BREV_TYPE, legacyParts[0], "a2-highgpu-1g");
+  const gpuName = firstNonEmptyValue(
+    normalizeBrevGpuName(env.NEMOCLAW_BREV_GPU_NAME),
+    normalizeBrevGpuName(legacyParts[1]),
+    "A100",
+  );
+  const provider = firstNonEmptyValue(env.NEMOCLAW_BREV_PROVIDER, "gcp").toLowerCase();
+  return { type, gpuName, provider };
+}
+
 function outputHasExactLine(output: string | undefined, expected: string): boolean {
   return String(output || "")
     .split(/\r?\n/)
@@ -201,8 +232,7 @@ export async function executeDeploy(opts: DeployExecutionOptions): Promise<void>
 
   const name = validateName(instanceName, "instance name");
   const qname = shellQuote(name);
-  const gpu = env.NEMOCLAW_GPU || "a2-highgpu-1g:nvidia-tesla-a100:1";
-  const brevProvider = String(env.NEMOCLAW_BREV_PROVIDER || "gcp").trim().toLowerCase();
+  const { type, gpuName, provider: brevProvider } = resolveBrevCreateConfig(env);
   const skipConnect = ["1", "true"].includes(
     String(env.NEMOCLAW_DEPLOY_NO_CONNECT || "").toLowerCase(),
   );
@@ -256,8 +286,10 @@ export async function executeDeploy(opts: DeployExecutionOptions): Promise<void>
   }
 
   if (!exists) {
-    log(`  Creating Brev instance '${name}' (${gpu}, provider=${brevProvider})...`);
-    run(`brev create ${qname} --type ${shellQuote(gpu)} --provider ${shellQuote(brevProvider)}`);
+    log(`  Creating Brev instance '${name}' (${type}, ${gpuName}, provider=${brevProvider})...`);
+    run(
+      `brev create ${qname} --type ${shellQuote(type)} --gpu-name ${shellQuote(gpuName)} --provider ${shellQuote(brevProvider)}`,
+    );
   } else {
     log(`  Brev instance '${name}' already exists.`);
   }

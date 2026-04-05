@@ -672,7 +672,8 @@ describe("regression guards", () => {
       expect(src).not.toContain("--exclude src");
       expect(src).toContain('"${rootDir}/"');
       expect(src).toContain("--exclude dist");
-      expect(src).toContain('const brevProvider = String(env.NEMOCLAW_BREV_PROVIDER || "gcp")');
+      expect(src).toContain("resolveBrevCreateConfig(env)");
+      expect(src).toContain("--gpu-name ${shellQuote(gpuName)}");
       expect(src).toContain("--provider ${shellQuote(brevProvider)}");
     });
 
