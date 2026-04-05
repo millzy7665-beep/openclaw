@@ -16,22 +16,38 @@ describe("nemoclaw-start non-root fallback", () => {
     expect(src).toMatch(/nohup "\$OPENCLAW" gateway run >\/tmp\/gateway\.log 2>&1 &/);
   });
 
-  it("exits on config integrity failure in non-root mode", () => {
+  it("exits on config layout failure in non-root mode", () => {
     const src = fs.readFileSync(START_SCRIPT, "utf-8");
 
-    // Non-root block must call verify_config_integrity and exit 1 on failure
-    expect(src).toMatch(/if ! verify_config_integrity; then\s+.*exit 1/s);
+    // Non-root block must call verify_config_layout and exit 1 on failure
+    expect(src).toMatch(/if ! verify_config_layout; then\s+.*exit 1/s);
     // Must not contain the old "proceeding anyway" fallback
     expect(src).not.toMatch(/proceeding anyway/i);
   });
 
-  it("calls verify_config_integrity in both root and non-root paths", () => {
+  it("calls verify_config_layout in both root and non-root paths", () => {
     const src = fs.readFileSync(START_SCRIPT, "utf-8");
 
     // The function must be called at least twice: once in the non-root
     // if-block and once in the root path below it.
-    const calls = src.match(/verify_config_integrity/g) || [];
+    const calls = src.match(/verify_config_layout/g) || [];
     expect(calls.length).toBeGreaterThanOrEqual(3); // definition + 2 call sites
+  });
+
+  it("exports the live OpenClaw config path under .openclaw-data", () => {
+    const src = fs.readFileSync(START_SCRIPT, "utf-8");
+
+    expect(src).toContain('OPENCLAW_STATE_DIR="${OPENCLAW_STATE_DIR:-/sandbox/.openclaw}"');
+    expect(src).toContain(
+      'OPENCLAW_CONFIG_PATH="${OPENCLAW_CONFIG_PATH:-/sandbox/.openclaw-data/config/openclaw.json}"',
+    );
+    expect(src).toContain('OPENCLAW_CONFIG_SYMLINK="${OPENCLAW_STATE_DIR}/openclaw.json"');
+  });
+
+  it("reads dashboard tokens from OPENCLAW_CONFIG_PATH", () => {
+    const src = fs.readFileSync(START_SCRIPT, "utf-8");
+
+    expect(src).toContain("os.environ.get('OPENCLAW_CONFIG_PATH'");
   });
 
   it("sends startup diagnostics to stderr so they do not leak into bridge output (#1064)", () => {
@@ -105,11 +121,13 @@ describe("nemoclaw-start auto-pair client whitelisting (#117)", () => {
   });
 
   it("documents NEMOCLAW_DISABLE_DEVICE_AUTH as a build-time setting in the script header", () => {
-    // Must mention it's build-time only — setting at runtime has no effect
-    // because openclaw.json is baked and immutable
+    // Must mention it's still a build-time default and point runtime changes
+    // at the OpenClaw config instead of this env var.
     const header = src.split("set -euo pipefail")[0];
     expect(header).toMatch(/NEMOCLAW_DISABLE_DEVICE_AUTH/);
-    expect(header).toMatch(/build[- ]time/i);
+    expect(header).toMatch(/Build-time/i);
+    expect(header).toMatch(/Runtime changes belong in the/i);
+    expect(header).toMatch(/OpenClaw config, not this env var/i);
   });
 
   it("defines ALLOWED_CLIENTS and ALLOWED_MODES outside the poll loop", () => {
