@@ -1071,18 +1071,35 @@ async function promptWebSearchRecovery(provider, validation) {
 
   if (recovery.kind === "credential") {
     console.log(`  ${label} rejected that API key.`);
+    const answer = (await prompt("  Type 'retry', 'back', or 'exit' [retry]: "))
+      .trim()
+      .toLowerCase();
+    if (answer === "back") return "back";
+    if (answer === "exit" || answer === "quit") {
+      exitOnboardFromPrompt();
+    }
+    return "credential";
   } else if (recovery.kind === "transport") {
     console.log(getTransportRecoveryMessage(recovery.failure || validation));
+    const answer = (await prompt("  Type 'retry', 'back', or 'exit' [retry]: "))
+      .trim()
+      .toLowerCase();
+    if (answer === "back") return "back";
+    if (answer === "exit" || answer === "quit") {
+      exitOnboardFromPrompt();
+    }
+    return "retry";
   } else {
     console.log(`  ${label} validation did not succeed.`);
+    const answer = (await prompt("  Type 'retry', 'back', or 'exit' [retry]: "))
+      .trim()
+      .toLowerCase();
+    if (answer === "back") return "back";
+    if (answer === "exit" || answer === "quit") {
+      exitOnboardFromPrompt();
+    }
+    return "credential";
   }
-
-  const answer = (await prompt("  Type 'retry', 'back', or 'exit' [retry]: ")).trim().toLowerCase();
-  if (answer === "back") return "back";
-  if (answer === "exit" || answer === "quit") {
-    exitOnboardFromPrompt();
-  }
-  return "retry";
 }
 
 async function promptWebSearchApiKey(provider) {
@@ -1134,9 +1151,10 @@ async function ensureValidatedWebSearchCredential(provider) {
 
     const action = await promptWebSearchRecovery(provider, validation);
     if (action === "back") return null;
-
-    apiKey = null;
-    usingSavedKey = false;
+    if (action === "credential") {
+      apiKey = null;
+      usingSavedKey = false;
+    }
   }
 }
 
@@ -1230,13 +1248,13 @@ async function configureWebSearch(existingConfig = null) {
 
   const enableAnswer = await prompt("  Enable Web Search? [y/N]: ");
   if (!isAffirmativeAnswer(enableAnswer)) {
-    return null;
+    return { fetchEnabled: false };
   }
 
   while (true) {
     const provider = await promptWebSearchProviderChoice();
     if (!provider) {
-      return null;
+      return { fetchEnabled: false };
     }
 
     printWebSearchExposureWarning(provider);

@@ -1186,6 +1186,19 @@ const { setupInference } = require(${onboardPath});
     assert.match(source, /if \(isNonInteractive\(\)\) return null;/);
   });
 
+  it("keeps the current web-search key on transport retries", () => {
+    const source = fs.readFileSync(
+      path.join(import.meta.dirname, "..", "bin", "lib", "onboard.js"),
+      "utf-8",
+    );
+
+    assert.match(source, /if \(recovery\.kind === "transport"\) \{[\s\S]*return "retry";\s*\}/);
+    assert.match(
+      source,
+      /const action = await promptWebSearchRecovery\(provider, validation\);\s*if \(action === "back"\) return null;\s*if \(action === "credential"\) \{\s*apiKey = null;\s*usingSavedKey = false;\s*\}/s,
+    );
+  });
+
   it("preserves an explicitly disabled web-search choice during resume", () => {
     const source = fs.readFileSync(
       path.join(import.meta.dirname, "..", "bin", "lib", "onboard.js"),
@@ -1201,6 +1214,14 @@ const { setupInference } = require(${onboardPath});
       /if \(persistedWebSearchConfigRaw && persistedWebSearchConfigRaw\.fetchEnabled === false\) \{/,
     );
     assert.match(source, /note\("  \[resume\] Keeping Web Search disabled\."\);/);
+    assert.match(
+      source,
+      /if \(!isAffirmativeAnswer\(enableAnswer\)\) \{\s*return \{ fetchEnabled: false \};\s*\}/,
+    );
+    assert.match(
+      source,
+      /const provider = await promptWebSearchProviderChoice\(\);\s*if \(!provider\) \{\s*return \{ fetchEnabled: false \};\s*\}/s,
+    );
   });
 
   it("prints numbered step headers even when onboarding skips resumed steps", () => {
