@@ -283,6 +283,7 @@ Architecture <reference/architecture>
 Commands <reference/commands>
 Network Policies <reference/network-policies>
 Troubleshooting <reference/troubleshooting>
+Usage Notice <reference/usage-notice>
 ```
 
 ```{toctree}
