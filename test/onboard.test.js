@@ -19,6 +19,7 @@ import {
   getPortConflictServiceHints,
   getFutureShellPathHint,
   getSandboxInferenceConfig,
+  DEFAULT_MIN_OPENSHELL_VERSION,
   getInstalledOpenshellVersion,
   getMinimumOpenshellVersion,
   getRequestedModelHint,
@@ -308,6 +309,12 @@ describe("onboard helpers", () => {
     expect(getInstalledOpenshellVersion("openshell 0.0.13-dev.8+gbbcaed2ea")).toBe("0.0.13");
     expect(getInstalledOpenshellVersion("bogus")).toBe(null);
     expect(getMinimumOpenshellVersion('min_openshell_version: "0.1.0"\n')).toBe("0.1.0");
+    expect(getMinimumOpenshellVersion("min_openshell_version: 0.2.0\n")).toBe(
+      DEFAULT_MIN_OPENSHELL_VERSION,
+    );
+    expect(getMinimumOpenshellVersion("name: no-version-here\n")).toBe(
+      DEFAULT_MIN_OPENSHELL_VERSION,
+    );
     expect(shouldUpgradeOpenshell("0.0.21", "0.1.0")).toBe(true);
     expect(shouldUpgradeOpenshell("0.1.0", "0.1.0")).toBe(false);
     expect(shouldUpgradeOpenshell("0.1.2", "0.1.0")).toBe(false);

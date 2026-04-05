@@ -48,6 +48,11 @@ const registry = require("./registry");
 const nim = require("./nim");
 const onboardSession = require("./onboard-session");
 const policies = require("./policies");
+const {
+  DEFAULT_MIN_OPENSHELL_VERSION,
+  getMinimumOpenshellVersionFromFile,
+  parseMinimumOpenshellVersion,
+} = require("../../scripts/lib/openshell-version");
 const { ensureUsageNoticeConsent } = require("./usage-notice");
 const {
   assessHost,
@@ -379,11 +384,10 @@ function compareVersions(left = "0.0.0", right = "0.0.0") {
 }
 
 function getMinimumOpenshellVersion(blueprintText = null) {
-  const rawBlueprint = blueprintText == null
-    ? fs.readFileSync(path.join(ROOT, "nemoclaw-blueprint", "blueprint.yaml"), "utf-8")
-    : String(blueprintText);
-  const match = rawBlueprint.match(/^\s*min_openshell_version:\s*"?(?<version>[0-9]+\.[0-9]+\.[0-9]+)"?\s*$/m);
-  return match?.groups?.version || null;
+  if (blueprintText == null) {
+    return getMinimumOpenshellVersionFromFile(path.join(ROOT, "nemoclaw-blueprint", "blueprint.yaml"));
+  }
+  return parseMinimumOpenshellVersion(String(blueprintText));
 }
 
 function shouldUpgradeOpenshell(installedVersion = null, minimumVersion = null) {
@@ -3982,6 +3986,7 @@ module.exports = {
   copyBuildContextDir,
   classifySandboxCreateFailure,
   createSandbox,
+  DEFAULT_MIN_OPENSHELL_VERSION,
   formatEnvAssignment,
   getFutureShellPathHint,
   getGatewayStartEnv,
