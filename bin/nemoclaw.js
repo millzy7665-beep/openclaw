@@ -1238,6 +1238,11 @@ async function sandboxDestroy(sandboxName, args = []) {
     process.exit(deleteResult.status || 1);
   }
 
+  const { stopAll } = require("./lib/services");
+  stopAll({ sandboxName });
+  const sandboxServiceDir = path.join(os.tmpdir(), `nemoclaw-services-${sandboxName}`);
+  fs.rmSync(sandboxServiceDir, { recursive: true, force: true });
+
   const removed = registry.removeSandbox(sandboxName);
   if (
     (deleteResult.status === 0 || alreadyGone) &&
