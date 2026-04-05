@@ -5,6 +5,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { readConfigFile, writeConfigFile } = require("./config-io");
 
 const REGISTRY_FILE = path.join(process.env.HOME || "/tmp", ".nemoclaw", "sandboxes.json");
 const LOCK_DIR = REGISTRY_FILE + ".lock";
@@ -18,7 +19,8 @@ const LOCK_MAX_RETRIES = 120;
  * Writes an owner file with PID for stale-lock detection via process liveness.
  */
 function acquireLock() {
-  fs.mkdirSync(path.dirname(REGISTRY_FILE), { recursive: true, mode: 0o700 });
+  const { ensureConfigDir } = require("./config-io");
+  ensureConfigDir(path.dirname(REGISTRY_FILE));
   const sleepBuf = new Int32Array(new SharedArrayBuffer(4));
   for (let i = 0; i < LOCK_MAX_RETRIES; i++) {
     try {
@@ -122,33 +124,11 @@ function withLock(fn) {
 
 /** Load the sandbox registry from disk, returning an empty state if absent or corrupt. */
 function load() {
-  try {
-    if (fs.existsSync(REGISTRY_FILE)) {
-      return JSON.parse(fs.readFileSync(REGISTRY_FILE, "utf-8"));
-    }
-  } catch {
-    /* ignored */
-  }
-  return { sandboxes: {}, defaultSandbox: null };
+  return readConfigFile(REGISTRY_FILE, { sandboxes: {}, defaultSandbox: null });
 }
 
-/** Atomic write: tmp file + rename on the same filesystem. */
 function save(data) {
-  const dir = path.dirname(REGISTRY_FILE);
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const tmp = REGISTRY_FILE + ".tmp." + process.pid;
-  try {
-    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
-    fs.renameSync(tmp, REGISTRY_FILE);
-  } catch (err) {
-    // Clean up partial temp file on failure
-    try {
-      fs.unlinkSync(tmp);
-    } catch {
-      /* best effort */
-    }
-    throw err;
-  }
+  writeConfigFile(REGISTRY_FILE, data);
 }
 
 /** Return the sandbox entry for the given name, or null if not found. */
