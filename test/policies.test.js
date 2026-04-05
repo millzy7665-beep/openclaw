@@ -518,6 +518,7 @@ describe("policies", () => {
       expect(content.includes("/usr/bin/docker")).toBe(false);
       expect(content.includes("/usr/local/bin/node")).toBe(true);
       expect(content.includes("/usr/bin/node")).toBe(true);
+      expect(content.includes("/usr/local/bin/curl")).toBe(true);
       expect(content.includes("/usr/bin/curl")).toBe(true);
     });
   });
