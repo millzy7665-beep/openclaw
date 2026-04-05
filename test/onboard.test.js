@@ -35,6 +35,26 @@ import {
 } from "../bin/lib/onboard";
 import { buildWebSearchDockerConfig } from "../dist/lib/web-search";
 
+const WEB_SEARCH_DOCKERFILE_TEMPLATE = [
+  "ARG NEMOCLAW_MODEL=nvidia/nemotron-3-super-120b-a12b",
+  "ARG NEMOCLAW_PROVIDER_KEY=nvidia",
+  "ARG NEMOCLAW_PRIMARY_MODEL_REF=nvidia/nemotron-3-super-120b-a12b",
+  "ARG CHAT_UI_URL=http://127.0.0.1:18789",
+  "ARG NEMOCLAW_INFERENCE_BASE_URL=https://inference.local/v1",
+  "ARG NEMOCLAW_INFERENCE_API=openai-completions",
+  "ARG NEMOCLAW_INFERENCE_COMPAT_B64=e30=",
+  "ARG NEMOCLAW_WEB_CONFIG_B64=e30=",
+  "ARG NEMOCLAW_BUILD_ID=default",
+];
+
+function writeWebSearchDockerfileFixture(dockerfilePath) {
+  fs.writeFileSync(dockerfilePath, WEB_SEARCH_DOCKERFILE_TEMPLATE.join("\n"));
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 describe("onboard helpers", () => {
   it("classifies sandbox create timeout failures and tracks upload progress", () => {
     expect(
@@ -222,108 +242,58 @@ describe("onboard helpers", () => {
     }
   });
 
-  it("patches the staged Dockerfile with Brave Search config when enabled", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nemoclaw-onboard-dockerfile-web-"));
-    const dockerfilePath = path.join(tmpDir, "Dockerfile");
-    fs.writeFileSync(
-      dockerfilePath,
-      [
-        "ARG NEMOCLAW_MODEL=nvidia/nemotron-3-super-120b-a12b",
-        "ARG NEMOCLAW_PROVIDER_KEY=nvidia",
-        "ARG NEMOCLAW_PRIMARY_MODEL_REF=nvidia/nemotron-3-super-120b-a12b",
-        "ARG CHAT_UI_URL=http://127.0.0.1:18789",
-        "ARG NEMOCLAW_INFERENCE_BASE_URL=https://inference.local/v1",
-        "ARG NEMOCLAW_INFERENCE_API=openai-completions",
-        "ARG NEMOCLAW_INFERENCE_COMPAT_B64=e30=",
-        "ARG NEMOCLAW_WEB_CONFIG_B64=e30=",
-        "ARG NEMOCLAW_BUILD_ID=default",
-      ].join("\n"),
-    );
+  [
+    {
+      provider: "brave",
+      credentialEnv: "BRAVE_API_KEY",
+      apiKey: "brv-test-key",
+      label: "Brave Search",
+    },
+    {
+      provider: "gemini",
+      credentialEnv: "GEMINI_API_KEY",
+      apiKey: "gem-test-key",
+      label: "Gemini Search",
+    },
+    {
+      provider: "tavily",
+      credentialEnv: "TAVILY_API_KEY",
+      apiKey: "tav-test-key",
+      label: "Tavily Search",
+    },
+  ].forEach(({ provider, credentialEnv, apiKey, label }) => {
+    it(`patches the staged Dockerfile with ${label} config when enabled`, () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nemoclaw-onboard-dockerfile-web-"));
+      const dockerfilePath = path.join(tmpDir, "Dockerfile");
+      writeWebSearchDockerfileFixture(dockerfilePath);
 
-    const priorBraveKey = process.env.BRAVE_API_KEY;
-    process.env.BRAVE_API_KEY = "brv-test-key";
-    try {
-      patchStagedDockerfile(
-        dockerfilePath,
-        "gpt-5.4",
-        "http://127.0.0.1:18789",
-        "build-web",
-        "openai-api",
-        null,
-        { provider: "brave", fetchEnabled: true },
-      );
-      const patched = fs.readFileSync(dockerfilePath, "utf8");
-      const expected = buildWebSearchDockerConfig(
-        { provider: "brave", fetchEnabled: true },
-        "brv-test-key",
-      );
-      assert.match(
-        patched,
-        new RegExp(
-          `^ARG NEMOCLAW_WEB_CONFIG_B64=${expected.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
-          "m",
-        ),
-      );
-    } finally {
-      if (priorBraveKey === undefined) {
-        delete process.env.BRAVE_API_KEY;
-      } else {
-        process.env.BRAVE_API_KEY = priorBraveKey;
+      const priorApiKey = process.env[credentialEnv];
+      process.env[credentialEnv] = apiKey;
+      try {
+        patchStagedDockerfile(
+          dockerfilePath,
+          "gpt-5.4",
+          "http://127.0.0.1:18789",
+          "build-web",
+          "openai-api",
+          null,
+          { provider, fetchEnabled: true },
+        );
+        const patched = fs.readFileSync(dockerfilePath, "utf8");
+        const expected = buildWebSearchDockerConfig({ provider, fetchEnabled: true }, apiKey);
+        assert.match(
+          patched,
+          new RegExp(`^ARG NEMOCLAW_WEB_CONFIG_B64=${escapeRegExp(expected)}$`, "m"),
+        );
+      } finally {
+        if (priorApiKey === undefined) {
+          delete process.env[credentialEnv];
+        } else {
+          process.env[credentialEnv] = priorApiKey;
+        }
+        fs.rmSync(tmpDir, { recursive: true, force: true });
       }
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
-  });
-
-  it("patches the staged Dockerfile with Gemini Search config when enabled", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nemoclaw-onboard-dockerfile-web-"));
-    const dockerfilePath = path.join(tmpDir, "Dockerfile");
-    fs.writeFileSync(
-      dockerfilePath,
-      [
-        "ARG NEMOCLAW_MODEL=nvidia/nemotron-3-super-120b-a12b",
-        "ARG NEMOCLAW_PROVIDER_KEY=nvidia",
-        "ARG NEMOCLAW_PRIMARY_MODEL_REF=nvidia/nemotron-3-super-120b-a12b",
-        "ARG CHAT_UI_URL=http://127.0.0.1:18789",
-        "ARG NEMOCLAW_INFERENCE_BASE_URL=https://inference.local/v1",
-        "ARG NEMOCLAW_INFERENCE_API=openai-completions",
-        "ARG NEMOCLAW_INFERENCE_COMPAT_B64=e30=",
-        "ARG NEMOCLAW_WEB_CONFIG_B64=e30=",
-        "ARG NEMOCLAW_BUILD_ID=default",
-      ].join("\n"),
-    );
-
-    const priorGeminiKey = process.env.GEMINI_API_KEY;
-    process.env.GEMINI_API_KEY = "gem-test-key";
-    try {
-      patchStagedDockerfile(
-        dockerfilePath,
-        "gpt-5.4",
-        "http://127.0.0.1:18789",
-        "build-web",
-        "openai-api",
-        null,
-        { provider: "gemini", fetchEnabled: true },
-      );
-      const patched = fs.readFileSync(dockerfilePath, "utf8");
-      const expected = buildWebSearchDockerConfig(
-        { provider: "gemini", fetchEnabled: true },
-        "gem-test-key",
-      );
-      assert.match(
-        patched,
-        new RegExp(
-          `^ARG NEMOCLAW_WEB_CONFIG_B64=${expected.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
-          "m",
-        ),
-      );
-    } finally {
-      if (priorGeminiKey === undefined) {
-        delete process.env.GEMINI_API_KEY;
-      } else {
-        process.env.GEMINI_API_KEY = priorGeminiKey;
-      }
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
+    });
   });
 
   it("maps Gemini to the routed inference provider with supportsStore disabled", () => {
@@ -1201,6 +1171,36 @@ const { setupInference } = require(${onboardPath});
       source,
       /startRecordedStep\("sandbox", \{ sandboxName, provider, model \}\);\s*sandboxName = await createSandbox\(\s*gpu,\s*model,\s*provider,\s*preferredInferenceApi,\s*sandboxName,\s*webSearchConfig,\s*\);/,
     );
+  });
+
+  it("fails fast instead of prompting during non-interactive web-search credential revalidation", () => {
+    const source = fs.readFileSync(
+      path.join(import.meta.dirname, "..", "bin", "lib", "onboard.js"),
+      "utf-8",
+    );
+
+    assert.match(
+      source,
+      /if \(!apiKey\) \{\s*if \(isNonInteractive\(\)\) \{\s*console\.error\(`  \$\{credentialEnv\} is required for \$\{label\} in non-interactive mode\.`\);\s*return null;\s*\}\s*apiKey = await promptWebSearchApiKey\(provider\);/s,
+    );
+    assert.match(source, /if \(isNonInteractive\(\)\) return null;/);
+  });
+
+  it("preserves an explicitly disabled web-search choice during resume", () => {
+    const source = fs.readFileSync(
+      path.join(import.meta.dirname, "..", "bin", "lib", "onboard.js"),
+      "utf-8",
+    );
+
+    assert.match(
+      source,
+      /const persistedWebSearchConfigRaw = normalizePersistedWebSearchConfigValue\(webSearchConfig\);/,
+    );
+    assert.match(
+      source,
+      /if \(persistedWebSearchConfigRaw && persistedWebSearchConfigRaw\.fetchEnabled === false\) \{/,
+    );
+    assert.match(source, /note\("  \[resume\] Keeping Web Search disabled\."\);/);
   });
 
   it("prints numbered step headers even when onboarding skips resumed steps", () => {

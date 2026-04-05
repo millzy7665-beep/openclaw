@@ -8,6 +8,13 @@ export interface WebSearchConfig {
   fetchEnabled: boolean;
 }
 
+export interface DisabledWebSearchConfig {
+  provider?: WebSearchProvider;
+  fetchEnabled: false;
+}
+
+export type PersistedWebSearchConfig = WebSearchConfig | DisabledWebSearchConfig;
+
 export interface WebSearchProviderMetadata {
   provider: WebSearchProvider;
   label: string;
@@ -74,12 +81,34 @@ export function getWebSearchProvider(provider: WebSearchProvider): WebSearchProv
   return WEB_SEARCH_PROVIDERS[provider];
 }
 
-export function normalizeWebSearchConfig(value: unknown): WebSearchConfig | null {
-  if (!isObject(value) || value.fetchEnabled !== true) return null;
+export function normalizePersistedWebSearchConfig(
+  value: unknown,
+): PersistedWebSearchConfig | null {
+  if (!isObject(value) || typeof value.fetchEnabled !== "boolean") return null;
+
+  if (value.fetchEnabled === false) {
+    const provider =
+      value.provider === undefined ? undefined : parseWebSearchProvider(value.provider);
+    if (value.provider !== undefined && !provider) return null;
+    return provider ? { provider, fetchEnabled: false } : { fetchEnabled: false };
+  }
+
+  const provider =
+    value.provider === undefined ? "brave" : parseWebSearchProvider(value.provider);
+  if (!provider) return null;
   return {
-    provider: parseWebSearchProvider(value.provider) || "brave",
+    provider,
     fetchEnabled: true,
   };
+}
+
+export function normalizeWebSearchConfig(value: unknown): WebSearchConfig | null {
+  const normalized = normalizePersistedWebSearchConfig(value);
+  return normalized?.fetchEnabled === true ? normalized : null;
+}
+
+export function getWebSearchCredentialEnvNames(): string[] {
+  return listWebSearchProviders().map((provider) => provider.credentialEnv);
 }
 
 export function getWebSearchExposureWarningLines(provider: WebSearchProvider): string[] {

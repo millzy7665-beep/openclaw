@@ -33,6 +33,10 @@ describe("web-search helpers", () => {
     });
   });
 
+  it("rejects persisted configs with unsupported providers", () => {
+    expect(normalizeWebSearchConfig({ provider: "duckduckgo", fetchEnabled: true })).toBeNull();
+  });
+
   it("builds the Brave Search OpenClaw config fragment", () => {
     expect(
       buildWebSearchConfigFragment({ provider: "brave", fetchEnabled: true }, "brv-x"),
@@ -83,6 +87,38 @@ describe("web-search helpers", () => {
           search: {
             enabled: true,
             provider: "gemini",
+          },
+          fetch: {
+            enabled: true,
+          },
+        },
+      },
+    });
+  });
+
+  it("encodes Tavily Search docker config using the Tavily plugin entry", () => {
+    const encoded = buildWebSearchDockerConfig(
+      { provider: "tavily", fetchEnabled: true },
+      "tvly-x",
+    );
+    expect(JSON.parse(Buffer.from(encoded, "base64").toString("utf8"))).toEqual({
+      plugins: {
+        entries: {
+          tavily: {
+            enabled: true,
+            config: {
+              webSearch: {
+                apiKey: "tvly-x",
+              },
+            },
+          },
+        },
+      },
+      tools: {
+        web: {
+          search: {
+            enabled: true,
+            provider: "tavily",
           },
           fetch: {
             enabled: true,

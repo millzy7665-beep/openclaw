@@ -985,6 +985,10 @@ function normalizeWebSearchConfigValue(config) {
   return webSearch.normalizeWebSearchConfig(config);
 }
 
+function normalizePersistedWebSearchConfigValue(config) {
+  return webSearch.normalizePersistedWebSearchConfig(config);
+}
+
 function getWebSearchProviderMetadata(provider) {
   return webSearch.getWebSearchProvider(provider);
 }
@@ -1103,6 +1107,10 @@ async function ensureValidatedWebSearchCredential(provider) {
 
   while (true) {
     if (!apiKey) {
+      if (isNonInteractive()) {
+        console.error(`  ${credentialEnv} is required for ${label} in non-interactive mode.`);
+        return null;
+      }
       apiKey = await promptWebSearchApiKey(provider);
       usingSavedKey = false;
     }
@@ -1121,6 +1129,7 @@ async function ensureValidatedWebSearchCredential(provider) {
     if (validation.message) {
       console.error(`  ${validation.message}`);
     }
+    if (isNonInteractive()) return null;
 
     const action = await promptWebSearchRecovery(provider, validation);
     if (action === "back") return null;
@@ -4192,8 +4201,16 @@ async function onboard(opts = {}) {
       break;
     }
 
-    const persistedWebSearchConfig = normalizeWebSearchConfigValue(webSearchConfig);
-    if (persistedWebSearchConfig) {
+    const persistedWebSearchConfigRaw = normalizePersistedWebSearchConfigValue(webSearchConfig);
+    const persistedWebSearchConfig = normalizeWebSearchConfigValue(persistedWebSearchConfigRaw);
+    if (persistedWebSearchConfigRaw && persistedWebSearchConfigRaw.fetchEnabled === false) {
+      webSearchConfig = persistedWebSearchConfigRaw;
+      onboardSession.updateSession((current) => {
+        current.webSearchConfig = webSearchConfig;
+        return current;
+      });
+      note("  [resume] Keeping Web Search disabled.");
+    } else if (persistedWebSearchConfig) {
       const { label } = getWebSearchProviderMetadata(persistedWebSearchConfig.provider);
       note(`  [resume] Revalidating ${label} configuration.`);
       const apiKey = await ensureValidatedWebSearchCredential(persistedWebSearchConfig.provider);
