@@ -134,6 +134,9 @@ export function buildWebSearchConfigFragment(
           enabled: true,
           config: {
             webSearch: {
+              ...(normalized.provider === "gemini"
+                ? { model: DEFAULT_GEMINI_WEB_SEARCH_MODEL }
+                : {}),
               ...(apiKey ? { apiKey } : {}),
             },
           },

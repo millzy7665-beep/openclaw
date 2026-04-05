@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildWebSearchConfigFragment,
   buildWebSearchDockerConfig,
+  DEFAULT_GEMINI_WEB_SEARCH_MODEL,
   getWebSearchExposureWarningLines,
   normalizeWebSearchConfig,
 } from "./web-search";
@@ -76,6 +77,7 @@ describe("web-search helpers", () => {
             enabled: true,
             config: {
               webSearch: {
+                model: DEFAULT_GEMINI_WEB_SEARCH_MODEL,
                 apiKey: "g-x",
               },
             },
