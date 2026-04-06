@@ -37,7 +37,7 @@ The directory `~/.nemoclaw/` is created with mode `0700` (owner-only access).
 
 ## Plaintext Warning
 
-Credentials are stored as **plaintext JSON**.
+Credentials are stored as plaintext JSON.
 The file relies on Unix file permissions (`0600`) for access control.
 There is no encryption at rest.
 
