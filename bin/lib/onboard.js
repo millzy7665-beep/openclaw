@@ -48,6 +48,11 @@ const registry = require("./registry");
 const nim = require("./nim");
 const onboardSession = require("./onboard-session");
 const policies = require("./policies");
+const {
+  DEFAULT_MIN_OPENSHELL_VERSION,
+  getMinimumOpenshellVersionFromFile,
+  parseMinimumOpenshellVersion,
+} = require("../../scripts/lib/openshell-version");
 const { ensureUsageNoticeConsent } = require("./usage-notice");
 const {
   assessHost,
@@ -363,6 +368,33 @@ function getInstalledOpenshellVersion(versionOutput = null) {
   const match = output.match(/openshell\s+([0-9]+\.[0-9]+\.[0-9]+)/i);
   if (!match) return null;
   return match[1];
+}
+
+function compareVersions(left = "0.0.0", right = "0.0.0") {
+  const lhs = String(left).split(".").map((part) => Number.parseInt(part, 10) || 0);
+  const rhs = String(right).split(".").map((part) => Number.parseInt(part, 10) || 0);
+  const length = Math.max(lhs.length, rhs.length);
+  for (let index = 0; index < length; index += 1) {
+    const a = lhs[index] || 0;
+    const b = rhs[index] || 0;
+    if (a > b) return 1;
+    if (a < b) return -1;
+  }
+  return 0;
+}
+
+function getMinimumOpenshellVersion(blueprintText = null) {
+  if (blueprintText == null) {
+    return getMinimumOpenshellVersionFromFile(
+      path.join(ROOT, "nemoclaw-blueprint", "blueprint.yaml"),
+    );
+  }
+  return parseMinimumOpenshellVersion(String(blueprintText));
+}
+
+function shouldUpgradeOpenshell(installedVersion = null, minimumVersion = null) {
+  if (!installedVersion || !minimumVersion) return false;
+  return compareVersions(installedVersion, minimumVersion) < 0;
 }
 
 function getStableGatewayImageRef(versionOutput = null) {
@@ -1361,10 +1393,14 @@ function getPortConflictServiceHints(platform = process.platform) {
   ];
 }
 
-function installOpenshell() {
+function installOpenshell(opts = {}) {
+  const env = { ...process.env };
+  if (opts.minimumVersion) {
+    env.NEMOCLAW_MIN_OPENSHELL_VERSION = opts.minimumVersion;
+  }
   const result = spawnSync("bash", [path.join(SCRIPTS, "install-openshell.sh")], {
     cwd: ROOT,
-    env: process.env,
+    env,
     stdio: ["ignore", "pipe", "pipe"],
     encoding: "utf-8",
     timeout: 300_000,
@@ -1522,11 +1558,26 @@ async function preflight() {
 
   // OpenShell CLI
   let openshellInstall = { localBin: null, futureShellPathHint: null };
-  if (!isOpenshellInstalled()) {
+  const openshellInstalled = isOpenshellInstalled();
+  const requiredOpenshellVersion = getMinimumOpenshellVersion();
+  const installedOpenshellVersion = openshellInstalled ? getInstalledOpenshellVersion() : null;
+  if (!openshellInstalled) {
     console.log("  openshell CLI not found. Installing...");
-    openshellInstall = installOpenshell();
+    openshellInstall = installOpenshell({ minimumVersion: requiredOpenshellVersion });
     if (!openshellInstall.installed) {
       console.error("  Failed to install openshell CLI.");
+      console.error("  Install manually: https://github.com/NVIDIA/OpenShell/releases");
+      process.exit(1);
+    }
+  } else if (shouldUpgradeOpenshell(installedOpenshellVersion, requiredOpenshellVersion)) {
+    console.log(
+      `  openshell CLI ${installedOpenshellVersion} is below required ${requiredOpenshellVersion}. Upgrading...`,
+    );
+    openshellInstall = installOpenshell({ minimumVersion: requiredOpenshellVersion });
+    if (!openshellInstall.installed) {
+      console.error(
+        `  Failed to upgrade openshell CLI to meet NemoClaw's minimum ${requiredOpenshellVersion}.`,
+      );
       console.error("  Install manually: https://github.com/NVIDIA/OpenShell/releases");
       process.exit(1);
     }
@@ -3937,6 +3988,7 @@ module.exports = {
   copyBuildContextDir,
   classifySandboxCreateFailure,
   createSandbox,
+  DEFAULT_MIN_OPENSHELL_VERSION,
   formatEnvAssignment,
   getFutureShellPathHint,
   getGatewayStartEnv,
@@ -3944,6 +3996,7 @@ module.exports = {
   getNavigationChoice,
   getSandboxInferenceConfig,
   getInstalledOpenshellVersion,
+  getMinimumOpenshellVersion,
   getRequestedModelHint,
   getRequestedProviderHint,
   getStableGatewayImageRef,
@@ -3968,6 +4021,7 @@ module.exports = {
   repairRecordedSandbox,
   recoverGatewayRuntime,
   resolveDashboardForwardTarget,
+  shouldUpgradeOpenshell,
   startGatewayForRecovery,
   runCaptureOpenshell,
   setupInference,
