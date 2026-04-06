@@ -20,7 +20,7 @@ status: published
   SPDX-License-Identifier: Apache-2.0
 -->
 
-# Customize the Sandbox Network Policy
+# Customize the NemoClaw Sandbox Network Policy
 
 Add, remove, or modify the endpoints that the sandbox is allowed to reach.
 
@@ -50,6 +50,52 @@ Each entry in the `network` section defines an endpoint group with the following
 
 `rules`
 : HTTP methods and paths that are permitted.
+
+### Access Modes
+
+Each endpoint supports two access modes that control how OpenShell inspects traffic:
+
+:::{list-table}
+:header-rows: 1
+:widths: 15 15 70
+
+* - Field
+  - Value
+  - Behavior
+
+* - `protocol`
+  - `rest`
+  - OpenShell terminates TLS and inspects HTTP method/path against `rules`.
+    Only matching requests are forwarded.
+
+* - `access`
+  - `full`
+  - OpenShell creates a raw CONNECT tunnel.
+    No HTTP inspection — all traffic to the host:port is allowed.
+    Use only when protocol-level inspection is not possible, such as `git` SSH-over-HTTPS or WebSocket upgrades.
+
+:::
+
+#### Enforcement and TLS Fields
+
+```yaml
+endpoints:
+  - host: api.example.com
+    port: 443
+    protocol: rest        # Enable HTTP inspection
+    enforcement: enforce  # Block non-matching requests (vs "audit" = log only)
+    tls: terminate        # OpenShell terminates TLS to inspect HTTP layer
+    rules:
+      - allow: { method: GET, path: "/v1/**" }
+      - allow: { method: POST, path: "/v1/chat/completions" }
+```
+
+:::{note}
+`access: full` bypasses all HTTP-layer rules.
+The `github` policy uses `access: full` because `git` requires CONNECT tunneling.
+This means method and path restrictions cannot be enforced on `api.github.com` — the agent has full API access.
+See [Security Best Practices](../security/best-practices.md) for hardening options.
+:::
 
 ### Re-Run Onboard
 
@@ -103,7 +149,7 @@ Available presets:
 
 | Preset | Endpoints |
 |--------|-----------|
-| `discord` | Discord webhook API |
+| `discord` | Discord REST API, WebSocket gateway, CDN |
 | `docker` | Docker Hub, NVIDIA container registry |
 | `huggingface` | Hugging Face model registry |
 | `jira` | Atlassian Jira API |
@@ -121,7 +167,7 @@ $ openshell policy set nemoclaw-blueprint/policies/presets/pypi.yaml
 
 To include a preset in the baseline, merge its entries into `openclaw-sandbox.yaml` and re-run `nemoclaw onboard`.
 
-## Related Topics
+## Next Steps
 
 - [Approve or Deny Agent Network Requests](approve-network-requests.md) for real-time operator approval.
 - [Network Policies](../reference/network-policies.md) for the full baseline policy reference.
