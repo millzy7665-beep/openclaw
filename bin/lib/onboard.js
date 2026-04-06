@@ -1547,9 +1547,61 @@ async function preflight() {
       process.exit(1);
     }
   }
-  console.log(
-    `  ✓ openshell CLI: ${runCaptureOpenshell(["--version"], { ignoreError: true }) || "unknown"}`,
-  );
+  const openshellVersionRaw = runCaptureOpenshell(["--version"], { ignoreError: true });
+  const installedVersion = getInstalledOpenshellVersion(openshellVersionRaw);
+  if (!openshellVersionRaw) {
+    console.error("  Could not determine the installed OpenShell version.");
+  } else {
+    console.log(`  ✓ openshell CLI: ${openshellVersionRaw}`);
+  }
+
+  // Warn if the installed OpenShell version differs from the version NemoClaw
+  // was tested with. Running a newer OpenShell can break sandbox compatibility.
+  // Read the expected version from install-openshell.sh (single source of truth)
+  // so this check stays in sync when the script is updated.
+  const installScript = path.join(SCRIPTS, "install-openshell.sh");
+  let EXPECTED_OPENSHELL_VERSION = null;
+  try {
+    const scriptContent = fs.readFileSync(installScript, "utf-8");
+    const match = scriptContent.match(/^MIN_VERSION="([^"]+)"/m);
+    if (match) EXPECTED_OPENSHELL_VERSION = match[1];
+  } catch {
+    /* install script not found — skip version check */
+  }
+  const INSTALL_URL = "https://www.nvidia.com/nemoclaw.sh";
+  if (installedVersion && installedVersion !== EXPECTED_OPENSHELL_VERSION) {
+    const [iMaj, iMin, iPatch] = installedVersion.split(".").map(Number);
+    const [eMaj, eMin, ePatch] = EXPECTED_OPENSHELL_VERSION.split(".").map(Number);
+    const isNewer =
+      iMaj > eMaj ||
+      (iMaj === eMaj && iMin > eMin) ||
+      (iMaj === eMaj && iMin === eMin && iPatch > ePatch);
+    const isOlder =
+      iMaj < eMaj ||
+      (iMaj === eMaj && iMin < eMin) ||
+      (iMaj === eMaj && iMin === eMin && iPatch < ePatch);
+    if (isNewer) {
+      console.error("");
+      console.error(
+        `  ⚠️  OpenShell ${installedVersion} is newer than the tested version ${EXPECTED_OPENSHELL_VERSION}.`,
+      );
+      console.error(
+        "  Upgrading OpenShell independently (e.g. 'openshell self-update') can break NemoClaw sandbox compatibility.",
+      );
+      console.error(
+        `  If you experience issues, reinstall the tested version: curl -fsSL ${INSTALL_URL} | bash`,
+      );
+      console.error("");
+    } else if (isOlder) {
+      console.error("");
+      console.error(
+        `  ⚠️  OpenShell ${installedVersion} is older than the tested version ${EXPECTED_OPENSHELL_VERSION}.`,
+      );
+      console.error("  This version may cause onboarding or runtime failures. Please upgrade:");
+      console.error(`  curl -fsSL ${INSTALL_URL} | bash`);
+      console.error("");
+    }
+  }
   if (openshellInstall.futureShellPathHint) {
     console.log(
       `  Note: openshell was installed to ${openshellInstall.localBin} for this onboarding run.`,
