@@ -737,12 +737,26 @@ describe("onboard helpers", () => {
     });
 
     const script = String.raw`
+const fs = require("node:fs");
+const path = require("node:path");
 const runner = require(${runnerPath});
 const registry = require(${registryPath});
 
 const commands = [];
 runner.run = (command, opts = {}) => {
   commands.push({ command, env: opts.env || null });
+  if (command.includes("'sandbox' 'download'")) {
+    const parts = command.match(/'([^']*)'/g) || [];
+    const dest = parts.length ? parts[parts.length - 1].slice(1, -1) : null;
+    if (dest) {
+      const configPath = path.join(dest, "sandbox", ".nemoclaw", "config.json");
+      fs.mkdirSync(path.dirname(configPath), { recursive: true });
+      fs.writeFileSync(
+        configPath,
+        JSON.stringify({ provider: "nvidia-prod", model: "gpt-5.4" }),
+      );
+    }
+  }
   return { status: 0 };
 };
 runner.runCapture = (command) => {
@@ -978,8 +992,20 @@ console.log(JSON.stringify({
     });
 
     const script = String.raw`
+const fs = require("node:fs");
+const path = require("node:path");
 const runner = require(${runnerPath});
 const registry = require(${registryPath});
+const originalMkdtempSync = fs.mkdtempSync;
+fs.mkdtempSync = (...args) => {
+  const dir = originalMkdtempSync(...args);
+  if (String(args[0] || "").includes("nemoclaw-selection-")) {
+    const configPath = path.join(dir, "sandbox", ".nemoclaw", "config.json");
+    fs.mkdirSync(path.dirname(configPath), { recursive: true });
+    fs.writeFileSync(configPath, JSON.stringify({ provider: "nvidia-prod", model: "gpt-5.4" }));
+  }
+  return dir;
+};
 
 const commands = [];
 runner.run = (command, opts = {}) => {
@@ -1675,6 +1701,8 @@ const { createSandbox } = require(${onboardPath});
       });
 
       const script = String.raw`
+const fs = require("node:fs");
+const path = require("node:path");
 const runner = require(${runnerPath});
 const registry = require(${registryPath});
 const preflight = require(${preflightPath});
@@ -1685,6 +1713,15 @@ const { EventEmitter } = require("node:events");
 const commands = [];
 runner.run = (command, opts = {}) => {
   commands.push({ command, env: opts.env || null });
+  if (command.includes("'sandbox' 'download'")) {
+    const parts = command.match(/'([^']*)'/g) || [];
+    const dest = parts.length ? parts[parts.length - 1].slice(1, -1) : null;
+    if (dest) {
+      const configPath = path.join(dest, "sandbox", ".nemoclaw", "config.json");
+      fs.mkdirSync(path.dirname(configPath), { recursive: true });
+      fs.writeFileSync(configPath, JSON.stringify({ provider: "nvidia-prod", model: "gpt-5.4" }));
+    }
+  }
   return { status: 0 };
 };
 runner.runCapture = (command) => {
@@ -1742,7 +1779,6 @@ const { createSandbox } = require(${onboardPath});
       const payloadLine = result.stdout
         .trim()
         .split("\n")
-        .slice()
         .reverse()
         .find((line) => line.startsWith("{") && line.endsWith("}"));
       assert.ok(payloadLine, `expected JSON payload in stdout:\n${result.stdout}`);
@@ -1914,8 +1950,20 @@ const { createSandbox } = require(${onboardPath});
       });
 
       const script = String.raw`
+const fs = require("node:fs");
+const path = require("node:path");
 const runner = require(${runnerPath});
 const registry = require(${registryPath});
+const originalMkdtempSync = fs.mkdtempSync;
+fs.mkdtempSync = (...args) => {
+  const dir = originalMkdtempSync(...args);
+  if (String(args[0] || "").includes("nemoclaw-selection-")) {
+    const configPath = path.join(dir, "sandbox", ".nemoclaw", "config.json");
+    fs.mkdirSync(path.dirname(configPath), { recursive: true });
+    fs.writeFileSync(configPath, JSON.stringify({ provider: "nvidia-prod", model: "gpt-5.4" }));
+  }
+  return dir;
+};
 
 const commands = [];
 runner.run = (command, opts = {}) => {
@@ -1994,29 +2042,195 @@ const { createSandbox } = require(${onboardPath});
     },
   );
 
-  it("detects provider/model drift and avoids silent reuse", () => {
-    const source = fs.readFileSync(
-      path.join(import.meta.dirname, "..", "bin", "lib", "onboard.js"),
-      "utf-8",
-    );
-    assert.match(source, /const selectionDrift = getSelectionDrift\(sandboxName, provider, model\);/);
-    assert.match(source, /else if \(selectionDrift\.changed\)/);
-    assert.match(source, /Recreating sandbox due to provider\/model drift/);
-    assert.match(
-      source,
-      /Sandbox '\$\{sandboxName\}' exists — recreating to apply model\/provider change\./,
+  it(
+    "recreates instead of reusing when selection config is unreadable in non-interactive mode",
+    { timeout: 45_000 },
+    () => {
+    const repoRoot = path.join(import.meta.dirname, "..");
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nemoclaw-onboard-drift-unknown-"));
+    const fakeBin = path.join(tmpDir, "bin");
+    const scriptPath = path.join(tmpDir, "drift-unknown-recreate.js");
+    const onboardPath = JSON.stringify(path.join(repoRoot, "bin", "lib", "onboard.js"));
+    const runnerPath = JSON.stringify(path.join(repoRoot, "bin", "lib", "runner.js"));
+    const registryPath = JSON.stringify(path.join(repoRoot, "bin", "lib", "registry.js"));
+
+    fs.mkdirSync(fakeBin, { recursive: true });
+    fs.writeFileSync(path.join(fakeBin, "openshell"), "#!/usr/bin/env bash\nexit 0\n", {
+      mode: 0o755,
+    });
+
+    const script = String.raw`
+const { EventEmitter } = require("events");
+const childProcess = require("node:child_process");
+const runner = require(${runnerPath});
+const registry = require(${registryPath});
+
+const commands = [];
+runner.run = (command, opts = {}) => {
+  commands.push({ command, env: opts.env || null });
+  return { status: 0 };
+};
+let sandboxListCalls = 0;
+runner.runCapture = (command) => {
+  if (command.includes("sandbox") && command.includes("get") && command.includes("my-assistant")) {
+    return "my-assistant";
+  }
+  if (command.includes("sandbox") && command.includes("list")) {
+    sandboxListCalls += 1;
+    return sandboxListCalls > 1 ? "my-assistant Ready" : "";
+  }
+  if (command.includes("jsonpath={.status.phase}")) return "Running";
+  return "";
+};
+registry.getSandbox = () => ({ name: "my-assistant", gpuEnabled: false });
+registry.registerSandbox = () => true;
+registry.removeSandbox = () => true;
+
+childProcess.spawn = (...args) => {
+  const child = new EventEmitter();
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.kill = () => true;
+  child.unref = () => {};
+  process.nextTick(() => {
+    child.stdout.emit("data", Buffer.from("Created sandbox: my-assistant\n"));
+    child.emit("close", 0);
+  });
+  return child;
+};
+
+const { createSandbox } = require(${onboardPath});
+
+(async () => {
+  process.env.OPENSHELL_GATEWAY = "nemoclaw";
+  process.env.NEMOCLAW_NON_INTERACTIVE = "1";
+  await createSandbox(null, "minimaxai/minimax-m2.5", "nvidia-prod", null, "my-assistant");
+  console.log(JSON.stringify({ commands }));
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
+`;
+    fs.writeFileSync(scriptPath, script);
+
+    const result = spawnSync(process.execPath, [scriptPath], {
+      cwd: repoRoot,
+      encoding: "utf-8",
+      env: {
+        ...process.env,
+        HOME: tmpDir,
+        PATH: `${fakeBin}:${process.env.PATH || ""}`,
+      },
+      timeout: 30000,
+    });
+
+    assert.equal(result.status, 0, result.stderr);
+    const payloadLine = result.stdout
+      .trim()
+      .split("\n")
+      .slice()
+      .reverse()
+      .find((line) => line.startsWith("{") && line.endsWith("}"));
+    assert.ok(payloadLine, `expected JSON payload in stdout:\n${result.stdout}`);
+    const payload = JSON.parse(payloadLine);
+    assert.ok(
+      payload.commands.some((entry) => entry.command.includes("'sandbox' 'delete' 'my-assistant'")),
+      "expected sandbox delete when selection config cannot be read",
     );
   });
 
-  it("prompts before destructive recreate when drift is detected in interactive mode", () => {
-    const source = fs.readFileSync(
-      path.join(import.meta.dirname, "..", "bin", "lib", "onboard.js"),
-      "utf-8",
+  it("aborts without deleting when interactive recreate confirmation is declined", () => {
+    const repoRoot = path.join(import.meta.dirname, "..");
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "nemoclaw-onboard-drift-decline-"));
+    const fakeBin = path.join(tmpDir, "bin");
+    const scriptPath = path.join(tmpDir, "decline-recreate-on-drift.js");
+    const payloadPath = path.join(tmpDir, "decline-payload.json");
+    const onboardPath = JSON.stringify(path.join(repoRoot, "bin", "lib", "onboard.js"));
+    const runnerPath = JSON.stringify(path.join(repoRoot, "bin", "lib", "runner.js"));
+    const registryPath = JSON.stringify(path.join(repoRoot, "bin", "lib", "registry.js"));
+    const credentialsPath = JSON.stringify(path.join(repoRoot, "bin", "lib", "credentials.js"));
+
+    fs.mkdirSync(fakeBin, { recursive: true });
+    fs.writeFileSync(path.join(fakeBin, "openshell"), "#!/usr/bin/env bash\nexit 0\n", {
+      mode: 0o755,
+    });
+
+    const script = String.raw`
+const fs = require("node:fs");
+const runner = require(${runnerPath});
+const registry = require(${registryPath});
+const credentials = require(${credentialsPath});
+
+const commands = [];
+runner.run = (command, opts = {}) => {
+  commands.push({ command, env: opts.env || null });
+  return { status: 0 };
+};
+runner.runCapture = (command) => {
+  if (command.includes("sandbox") && command.includes("get") && command.includes("my-assistant")) {
+    return "my-assistant";
+  }
+  if (command.includes("sandbox") && command.includes("list")) return "my-assistant Ready";
+  return "";
+};
+registry.getSandbox = () => ({ name: "my-assistant", gpuEnabled: false });
+
+credentials.prompt = async (question) => {
+  if (String(question).includes("Recreate sandbox")) return "n";
+  return "";
+};
+
+process.on("exit", () => {
+  fs.writeFileSync(${JSON.stringify(payloadPath)}, JSON.stringify({ commands }));
+});
+
+const { createSandbox } = require(${onboardPath});
+
+(async () => {
+  process.env.OPENSHELL_GATEWAY = "nemoclaw";
+  await createSandbox(
+    null,
+    "minimaxai/minimax-m2.5",
+    "nvidia-prod",
+    null,
+    "my-assistant",
+  );
+  console.log("ERROR_DID_NOT_EXIT");
+  process.exit(1);
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
+`;
+    fs.writeFileSync(scriptPath, script);
+
+    const result = spawnSync(process.execPath, [scriptPath], {
+      cwd: repoRoot,
+      encoding: "utf-8",
+      env: {
+        ...process.env,
+        HOME: tmpDir,
+        PATH: `${fakeBin}:${process.env.PATH || ""}`,
+      },
+      timeout: 12000,
+    });
+
+    assert.notEqual(result.status, 0, "expected non-zero exit when recreate is declined");
+    assert.ok(
+      !result.stdout.includes("ERROR_DID_NOT_EXIT"),
+      "onboard should exit when recreate confirmation is declined",
     );
-    assert.match(source, /async function confirmRecreateForSelectionDrift/);
-    assert.match(source, /Recreate sandbox '\$\{sandboxName\}' now\? \[y\/N\]:/);
-    assert.match(source, /Aborted\. Existing sandbox left unchanged\./);
-  });
+    const payload = JSON.parse(fs.readFileSync(payloadPath, "utf8"));
+    assert.ok(
+      payload.commands.every((entry) => !entry.command.includes("'sandbox' 'delete'")),
+      "did not expect sandbox delete when user declines recreate",
+    );
+    assert.ok(
+      payload.commands.every((entry) => !entry.command.includes("'sandbox' 'create'")),
+      "did not expect sandbox create when user declines recreate",
+    );
+    },
+  );
 
   it("upsertProvider creates a new provider and returns ok on success", () => {
     const repoRoot = path.join(import.meta.dirname, "..");
@@ -2328,13 +2542,14 @@ console.log(JSON.stringify({ exists: providerExistsInGateway("nonexistent") }));
     });
 
     const script = String.raw`
+const fs = require("node:fs");
+const path = require("node:path");
 const runner = require(${runnerPath});
 const registry = require(${registryPath});
 const preflight = require(${preflightPath});
 const credentials = require(${credentialsPath});
 const childProcess = require("node:child_process");
 const { EventEmitter } = require("node:events");
-const fs = require("node:fs");
 
 const commands = [];
 let sandboxListCalls = 0;
@@ -2447,8 +2662,20 @@ const { createSandbox } = require(${onboardPath});
     });
 
     const script = String.raw`
+const fs = require("node:fs");
+const path = require("node:path");
 const runner = require(${runnerPath});
 const registry = require(${registryPath});
+const originalMkdtempSync = fs.mkdtempSync;
+fs.mkdtempSync = (...args) => {
+  const dir = originalMkdtempSync(...args);
+  if (String(args[0] || "").includes("nemoclaw-selection-")) {
+    const configPath = path.join(dir, "sandbox", ".nemoclaw", "config.json");
+    fs.mkdirSync(path.dirname(configPath), { recursive: true });
+    fs.writeFileSync(configPath, JSON.stringify({ provider: "nvidia-prod", model: "gpt-5.4" }));
+  }
+  return dir;
+};
 
 const commands = [];
 runner.run = (command, opts = {}) => {
@@ -2489,7 +2716,14 @@ const { createSandbox } = require(${onboardPath});
     });
 
     assert.equal(result.status, 0, result.stderr);
-    const payload = JSON.parse(result.stdout.trim().split("\n").pop());
+    const payloadLine = result.stdout
+      .trim()
+      .split("\n")
+      .slice()
+      .reverse()
+      .find((line) => line.startsWith("{") && line.endsWith("}"));
+    assert.ok(payloadLine, `expected JSON payload in stdout:\n${result.stdout}`);
+    const payload = JSON.parse(payloadLine);
     assert.equal(payload.sandboxName, "my-assistant");
     assert.ok(
       payload.commands.some((entry) =>

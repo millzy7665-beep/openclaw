@@ -937,9 +937,29 @@ function readSandboxSelectionConfig(sandboxName) {
 
 function getSelectionDrift(sandboxName, requestedProvider, requestedModel) {
   const existing = readSandboxSelectionConfig(sandboxName);
+  if (!existing) {
+    return {
+      changed: true,
+      providerChanged: false,
+      modelChanged: false,
+      existingProvider: null,
+      existingModel: null,
+      unknown: true,
+    };
+  }
   const existingProvider =
-    existing && typeof existing.provider === "string" ? existing.provider : null;
-  const existingModel = existing && typeof existing.model === "string" ? existing.model : null;
+    typeof existing.provider === "string" ? existing.provider : null;
+  const existingModel = typeof existing.model === "string" ? existing.model : null;
+  if (!existingProvider || !existingModel) {
+    return {
+      changed: true,
+      providerChanged: false,
+      modelChanged: false,
+      existingProvider,
+      existingModel,
+      unknown: true,
+    };
+  }
 
   const providerChanged = Boolean(
     existingProvider && requestedProvider && existingProvider !== requestedProvider,
