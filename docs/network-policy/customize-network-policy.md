@@ -20,7 +20,7 @@ status: published
   SPDX-License-Identifier: Apache-2.0
 -->
 
-# Customize the Sandbox Network Policy
+# Customize the NemoClaw Sandbox Network Policy
 
 Add, remove, or modify the endpoints that the sandbox is allowed to reach.
 
@@ -167,7 +167,7 @@ $ openshell policy set nemoclaw-blueprint/policies/presets/pypi.yaml
 
 To include a preset in the baseline, merge its entries into `openclaw-sandbox.yaml` and re-run `nemoclaw onboard`.
 
-## Related Topics
+## Next Steps
 
 - [Approve or Deny Agent Network Requests](approve-network-requests.md) for real-time operator approval.
 - [Network Policies](../reference/network-policies.md) for the full baseline policy reference.
